@@ -17,6 +17,7 @@ from fin_econometrics.data.transforms import (
 from fin_econometrics.data.validation import OutlierMethod, detect_outliers, numeric_columns
 from fin_econometrics.utils.design import as_list, as_series, require_columns
 from fin_econometrics.utils.exceptions import DataError
+from fin_econometrics.utils.periods import require_time_order
 from fin_econometrics.utils.results import significance_stars
 
 CorrelationMethod = Literal["pearson", "spearman", "kendall"]
@@ -210,7 +211,10 @@ def distribution_analysis(values: pd.Series) -> pd.Series:
         raise DataError("the variable is constant")
     jarque_bera = stats.jarque_bera(series)
     shapiro = stats.shapiro(series) if len(series) <= 5000 else None
-    degrees, location, scale = stats.t.fit(series)
+    # The optimiser is not invariant to units, so it works on standardised values.
+    center, spread = float(series.mean()), float(series.std())
+    degrees, location, scale = stats.t.fit((series - center) / spread)
+    location, scale = center + spread * location, spread * scale
     return pd.Series(
         {
             "n": len(series),
@@ -239,6 +243,7 @@ def return_analysis(
     ``acf_squared_1`` well above zero is a sign of volatility clustering.
     """
     frame = returns.to_frame() if isinstance(returns, pd.Series) else returns
+    require_time_order(frame.index, "returns")
 
     def analyse(column: pd.Series) -> dict[str, Any]:
         observed = as_series(column.dropna(), str(column.name))
@@ -274,6 +279,7 @@ def rolling_statistics(
     """Backward-looking rolling mean, standard deviation, skewness, kurtosis and extremes."""
     if window < 4:
         raise DataError("window must be at least 4 to compute kurtosis")
+    require_time_order(values.index, "values")
     rolling = values.rolling(window, min_periods=min_periods)
     return pd.DataFrame(
         {

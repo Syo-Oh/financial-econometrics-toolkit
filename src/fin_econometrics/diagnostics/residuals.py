@@ -156,7 +156,7 @@ def ljung_box(residuals: Any, lags: int, *, model_df: int = 0) -> HypothesisTest
         Number of ARMA coefficients estimated before (p + q). They use up degrees of
         freedom; leaving this at zero for ARMA residuals makes the test too lenient.
     """
-    values = as_series(_residuals(residuals), "residuals")
+    values = as_series(_residuals(residuals), "residuals", in_order=True)
     if lags <= model_df:
         raise SpecificationError(f"lags ({lags}) must exceed model_df ({model_df})")
     if lags >= len(values):
@@ -178,7 +178,7 @@ def arch_lm(residuals: Any, lags: int) -> HypothesisTest:
     Apply it to residuals of the mean equation before fitting a GARCH model and to
     standardized residuals afterwards.
     """
-    values = as_series(_residuals(residuals), "residuals")
+    values = as_series(_residuals(residuals), "residuals", in_order=True)
     statistic, pvalue, _, _ = smd.het_arch(values, nlags=lags, result_object=False)
     return HypothesisTest(
         name=f"ARCH-LM test ({lags} lags)",

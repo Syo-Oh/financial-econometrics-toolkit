@@ -12,8 +12,8 @@ from scipy import stats
 from statsmodels.tsa.api import VAR
 
 from fin_econometrics.time_series.arima import future_index
-from fin_econometrics.utils.design import as_list
 from fin_econometrics.utils.exceptions import DataError, SpecificationError
+from fin_econometrics.utils.periods import require_time_order
 from fin_econometrics.utils.results import EstimationResult, HypothesisTest, SampleInfo
 
 Criterion = Literal["aic", "bic", "hqic", "fpe"]
@@ -63,9 +63,8 @@ def prepare_system(data: pd.DataFrame) -> pd.DataFrame:
     constant = [str(name) for name in values if np.ptp(values[name].to_numpy()) == 0]
     if constant:
         raise DataError(f"constant series: {constant}")
-    if isinstance(values.index, pd.DatetimeIndex) and not values.index.is_monotonic_increasing:
-        raise DataError("rows must be in time order")
-    return values
+    require_time_order(values.index, "data")
+    return values.rename(columns=str)
 
 
 def fit_var(
@@ -151,7 +150,7 @@ def fit_var(
 
 
 def granger_causality(
-    result: VarResult, caused: str, causing: str | Sequence[str]
+    result: VarResult, caused: str | int, causing: str | int | Sequence[str | int]
 ) -> HypothesisTest:
     """Test whether lags of ``causing`` help to predict ``caused`` within the VAR.
 
@@ -159,7 +158,8 @@ def granger_causality(
     causal effect: stock prices can Granger-cause GDP simply because they anticipate it.
     The F test is only valid for stationary systems.
     """
-    drivers = as_list(causing)
+    causes = [causing] if isinstance(causing, str | int) else causing
+    caused, drivers = str(caused), [str(name) for name in causes]
     unknown = [name for name in [caused, *drivers] if name not in result.names]
     if unknown:
         raise SpecificationError(f"not in the VAR: {unknown}")

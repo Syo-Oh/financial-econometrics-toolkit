@@ -53,7 +53,7 @@ def rolling_volatility_forecast(
         One variance column per model plus ``squared_residual``, the squared return
         around the mean of the past data, a noisy but unbiased variance proxy.
     """
-    values = check_returns(returns)
+    values = check_returns(returns, scale)
     n = len(values)
     if not 100 <= initial < n:
         raise SpecificationError("initial must be at least 100 and leave periods to forecast")

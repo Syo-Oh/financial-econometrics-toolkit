@@ -26,6 +26,7 @@ from fin_econometrics.utils.exceptions import (
     IdentificationWarning,
     SpecificationError,
 )
+from fin_econometrics.utils.periods import calendar_code
 from fin_econometrics.utils.results import HypothesisTest, wald_test
 
 _STAGGERED_NOTE = (
@@ -76,6 +77,12 @@ def _require_counter(data: pd.DataFrame, time: str) -> None:
         raise DataError(
             f"{time!r} must be positive, because 0 marks never-treated units; add a constant to "
             "all periods"
+        )
+    if calendar_code(data[time].dropna().to_numpy()) in ("month", "day"):
+        raise DataError(
+            f"{time!r} holds codes such as {data[time].iloc[0]}, whose differences are not "
+            "numbers of periods; number the periods consecutively, for example with "
+            "year * 12 + month"
         )
 
 

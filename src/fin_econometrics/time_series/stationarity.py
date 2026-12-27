@@ -32,7 +32,7 @@ _MIN_OBSERVATIONS = 20
 
 
 def _prepare(series: Any) -> pd.Series:
-    values = as_series(series, "series")
+    values = as_series(series, "series", in_order=True)
     if len(values) < _MIN_OBSERVATIONS:
         raise DataError(f"unit-root tests need at least {_MIN_OBSERVATIONS} observations")
     if np.ptp(values.to_numpy()) == 0:

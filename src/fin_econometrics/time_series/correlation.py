@@ -21,7 +21,7 @@ def correlogram(series: Any, lags: int = 20, *, level: float = 0.95) -> pd.DataF
     :math:`z/\sqrt{T}`. Among 20 lags about one exceeds the 95% band by chance. The band
     is too narrow when the series is conditionally heteroskedastic, as returns are.
     """
-    values = as_series(series, "series")
+    values = as_series(series, "series", in_order=True)
     if lags >= len(values) // 2:
         raise SpecificationError(f"{lags} lags are too many for {len(values)} observations")
     box = ljung_box_statistics(values.to_numpy(), lags)

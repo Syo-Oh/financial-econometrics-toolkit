@@ -181,7 +181,7 @@ def test_scaling_of_regressors_does_not_trigger_the_rank_check(sample):
 
 def test_hac_requires_time_order(sample):
     frame = sample.set_axis(pd.date_range("2000", periods=len(sample))[::-1], axis=0)
-    with pytest.raises(SpecificationError, match="time order"):
+    with pytest.raises(DataError, match="time order"):
         rg.ols(frame, FORMULA, cov_type="HAC")
 
 

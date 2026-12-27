@@ -42,12 +42,13 @@ for suffix in ("tex", "html", "md", "csv", "xlsx"):
 
 | 格式 | 说明 |
 |---|---|
-| `.tex` | 需要 `\usepackage{booktabs}` 和 `\usepackage{threeparttable}` |
-| `.xlsx` | 数字保存为数值而不是文本，格式与表格一致 |
+| `.tex` | 需要 `\usepackage{booktabs}`；中文还需要 `ctex` 和 XeLaTeX |
+| `.xlsx` | 数字保存为数值；带星号的系数和括号中的标准误是文本，因为标记属于单元格内容 |
 | `.csv` | UTF-8（带 BOM），Excel 可正确显示中文 |
 | `.html` | 可直接粘贴到 Word |
 
 任何 DataFrame 都可以用 `table_from_frame` 转换，因此描述统计、诊断检验、预测和组合结果使用同样的格式。
+整数按原样输出，因为它们可能是年份或证券代码；观测数等计数可用 `group_integers=True` 加上千位分隔符。
 
 ## 报告
 

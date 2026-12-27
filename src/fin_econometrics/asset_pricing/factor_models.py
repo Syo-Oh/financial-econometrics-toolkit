@@ -83,6 +83,9 @@ def factor_regression(
     risks = risks.rename(columns=str)
     if not assets.index.equals(risks.index):
         raise DataError("returns and factors have different dates; use asset_pricing.align_returns")
+    for name, table in (("returns", assets), ("factors", risks)):
+        if not table.columns.is_unique:
+            raise DataError(f"{name} has repeated column names")
     if set(assets) & set(risks):
         raise DataError(
             f"assets and factors share names: {sorted(map(str, set(assets) & set(risks)))}"

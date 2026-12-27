@@ -1,7 +1,8 @@
 """Financial transformations.
 
 Functions for series take a Series or a wide DataFrame (one column per asset) whose rows
-are already in time order. Functions for long panels take the frame plus the names of
+are already in time order; dates in the index that are not increasing are refused.
+Functions for long panels take the frame plus the names of
 the entity and time columns. Inputs are never modified and missing values are never
 filled implicitly.
 """
@@ -16,8 +17,9 @@ import numpy as np
 import pandas as pd
 
 from fin_econometrics.data.validation import numeric_columns
-from fin_econometrics.utils.design import as_list, require_columns
+from fin_econometrics.utils.design import as_list, plain_dtypes, require_columns
 from fin_econometrics.utils.exceptions import DataError, DataHandlingWarning
+from fin_econometrics.utils.periods import period_numbers, require_time_order
 
 SeriesOrFrame = TypeVar("SeriesOrFrame", pd.Series, pd.DataFrame)
 ReturnKind = Literal["simple", "log"]
@@ -29,6 +31,7 @@ def simple_returns(prices: SeriesOrFrame, periods: int = 1) -> SeriesOrFrame:
 
     A missing price gives missing returns on both sides instead of a forward fill.
     """
+    require_time_order(prices.index, "prices")
     _require_positive(prices, "prices")
     return prices / prices.shift(periods) - 1
 
@@ -38,6 +41,7 @@ def log_returns(prices: SeriesOrFrame, periods: int = 1) -> SeriesOrFrame:
 
     Log returns add up over time, simple returns add up across assets in a portfolio.
     """
+    require_time_order(prices.index, "prices")
     _require_positive(prices, "prices")
     return prices.transform(np.log).diff(periods)
 
@@ -48,6 +52,7 @@ def cumulative_returns(returns: SeriesOrFrame, kind: ReturnKind = "simple") -> S
     Leading missing values are kept. Missing values later on are an error, because
     skipping them would silently assume a zero return.
     """
+    require_time_order(returns.index, "returns")
     observed_before = returns.notna().astype(int).cummax().astype(bool)
     if bool(np.any(returns.isna() & observed_before)):
         raise DataError("missing returns inside the sample; decide how to treat them first")
@@ -78,6 +83,7 @@ def rolling_mean(
     values: SeriesOrFrame, window: int, *, min_periods: int | None = None
 ) -> SeriesOrFrame:
     """Backward-looking moving average; needs a full window unless ``min_periods`` is set."""
+    require_time_order(values.index, "values")
     return values.rolling(window, min_periods=min_periods).mean()
 
 
@@ -89,6 +95,7 @@ def rolling_std(
     periods_per_year: float | None = None,
 ) -> SeriesOrFrame:
     """Backward-looking standard deviation, annualised if ``periods_per_year`` is given."""
+    require_time_order(values.index, "values")
     result = values.rolling(window, min_periods=min_periods).std()
     return result if periods_per_year is None else result * np.sqrt(periods_per_year)
 
@@ -136,6 +143,7 @@ def log_transform(values: SeriesOrFrame, *, offset: float = 0.0) -> SeriesOrFram
 
 def first_difference(values: SeriesOrFrame, periods: int = 1) -> SeriesOrFrame:
     """Difference to the value ``periods`` rows earlier."""
+    require_time_order(values.index, "values")
     return values.diff(periods)
 
 
@@ -145,6 +153,7 @@ def percentage_change(values: SeriesOrFrame, periods: int = 1) -> SeriesOrFrame:
     Unlike :func:`simple_returns` this accepts negative values such as earnings. A zero
     base gives a missing value.
     """
+    require_time_order(values.index, "values")
     base = values.shift(periods)
     return 100 * (values - base) / base.abs().where(base != 0)
 
@@ -153,6 +162,7 @@ def lag(values: SeriesOrFrame, periods: int = 1) -> SeriesOrFrame:
     """Shift by ``periods`` rows into the past. For long panels use :func:`panel_shift`."""
     if periods < 0:
         raise DataError("periods must be non-negative; use lead() for future values")
+    require_time_order(values.index, "values")
     return values.shift(periods)
 
 
@@ -160,6 +170,7 @@ def lead(values: SeriesOrFrame, periods: int = 1) -> SeriesOrFrame:
     """Value ``periods`` rows ahead. Leads used as predictors create look-ahead bias."""
     if periods < 0:
         raise DataError("periods must be non-negative; use lag() for past values")
+    require_time_order(values.index, "values")
     return values.shift(-periods)
 
 
@@ -184,13 +195,15 @@ def panel_shift(
     columns
         Columns to shift.
     entity, time
-        Panel identifiers.
+        Panel identifiers. Months may be dates, periods or integers such as 201501; text
+        is refused.
     periods
         Number of time units.
     frequency
-        Unit of time for datetime columns, such as ``"Y"``, ``"Q"``, ``"M"``. Without it
-        the unit is one step in the sorted set of all dates in the panel, which suits
-        trading days. Integer time columns always use their own values.
+        Unit of time for dates, such as ``"Y"``, ``"Q"``, ``"M"``. Without it the unit is
+        one step in the sorted set of all dates in the panel, which suits trading days but
+        skips a month that is absent from the entire panel. Monthly, quarterly and annual
+        periods and integers follow the calendar anyway.
 
     Returns
     -------
@@ -201,7 +214,7 @@ def panel_shift(
     require_columns(data, [*names, entity, time])
     if data[[entity, time]].isna().any(axis=None):
         raise DataError(f"missing values in {entity!r} or {time!r}")
-    clock = _time_as_integer(data[time], frequency)
+    clock = period_numbers(data[time], frequency)
     keys = pd.MultiIndex.from_arrays([data[entity], clock])
     if keys.has_duplicates:
         raise DataError(f"({entity}, {time}) does not identify rows uniquely")
@@ -225,15 +238,6 @@ def panel_difference(
     return (data[names] - shifted.set_axis(names, axis=1)).add_prefix("D_")
 
 
-def _time_as_integer(time: pd.Series, frequency: str | None) -> pd.Series:
-    if pd.api.types.is_integer_dtype(time):
-        return time.astype("int64")
-    if pd.api.types.is_datetime64_any_dtype(time) and frequency is not None:
-        ordinals = pd.PeriodIndex(time.dt.to_period(frequency)).asi8
-        return pd.Series(ordinals, index=time.index)
-    return time.rank(method="dense").astype("int64")
-
-
 def winsorize(
     values: SeriesOrFrame,
     lower: float = 0.01,
@@ -255,6 +259,10 @@ def winsorize(
     """
     if not 0 <= lower < upper <= 1:
         raise DataError(f"need 0 <= lower < upper <= 1, got {lower} and {upper}")
+    if isinstance(values, pd.DataFrame):
+        values = plain_dtypes(values)
+    else:
+        values = plain_dtypes(values.to_frame()).iloc[:, 0]
     if by is None:
         if isinstance(values, pd.DataFrame):
             return values.clip(values.quantile(lower), values.quantile(upper), axis=1)
@@ -289,7 +297,8 @@ def handle_missing(
     columns
         Columns to treat; all by default.
     by
-        Treat groups separately, for example by firm.
+        Treat groups separately, for example by firm. Rows without a group are left as
+        they are.
     limit
         Longest run to fill, for ``"ffill"`` and ``"interpolate"``.
     value
@@ -306,29 +315,31 @@ def handle_missing(
             warnings.warn(message, DataHandlingWarning, stacklevel=2)
         return result
 
+    numeric = [name for name in names if name in numeric_columns(data)]
     result = data.copy()
+    if method in ("mean", "median", "interpolate"):
+        result[numeric] = plain_dtypes(result[numeric])
     if method == "constant":
         if value is None:
             raise DataError("method 'constant' needs value")
         result[names] = result[names].fillna(value)
     elif method == "ffill":
         source = result.groupby(by)[names] if by else result[names]
-        result[names] = source.ffill(limit=limit)
+        result[names] = result[names].fillna(source.ffill(limit=limit))
     elif method in ("mean", "median"):
-        names = [name for name in names if name in numeric_columns(data)]
         if by:
-            fill = result.groupby(by)[names].transform(method)
+            fill = result.groupby(by)[numeric].transform(method)
         else:
-            fill = getattr(result[names], method)()
-        result[names] = result[names].fillna(fill)
+            fill = getattr(result[numeric], method)()
+        result[numeric] = result[numeric].fillna(fill)
     elif method == "interpolate":
-        names = [name for name in names if name in numeric_columns(data)]
-        for name in names:
+        for name in numeric:
             column = result[name]
             if by:
-                result[name] = column.groupby(result[by]).transform(
+                filled = column.groupby(result[by]).transform(
                     lambda g: g.interpolate(limit=limit, limit_area="inside")
                 )
+                result[name] = column.fillna(filled)
             else:
                 result[name] = column.interpolate(limit=limit, limit_area="inside")
     else:

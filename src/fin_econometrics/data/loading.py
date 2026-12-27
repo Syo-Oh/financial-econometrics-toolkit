@@ -36,7 +36,8 @@ def load(
         Local file. The format follows from the suffix.
     date_columns
         Columns to convert to datetime. Conversion is strict: an unparseable date is an
-        error rather than a silent missing value.
+        error rather than a silent missing value. Numbers such as 20240131 need
+        ``date_format``, because pandas would read them as nanoseconds since 1970.
     date_format
         ``strftime`` format, for example ``"%Y%m%d"``. Recommended whenever the format
         is ambiguous, such as 01/02/2020.
@@ -64,7 +65,15 @@ def load(
         if column not in frame.columns:
             raise DataError(f"date column {column!r} not found; available: {list(frame.columns)}")
         try:
-            frame[column] = pd.to_datetime(frame[column], format=date_format)
+            values = frame[column]
+            if pd.api.types.is_numeric_dtype(values):
+                if date_format is None:
+                    raise DataError(
+                        f"{column!r} holds numbers such as {values.dropna().iloc[:1].tolist()}; "
+                        "state their meaning with date_format, for example '%Y%m%d' or '%Y'"
+                    )
+                values = values.astype("Int64").astype("string")
+            frame[column] = pd.to_datetime(values, format=date_format)
         except (ValueError, TypeError) as error:
             raise DataError(f"cannot parse dates in {column!r}: {error}") from error
     provenance = Provenance(

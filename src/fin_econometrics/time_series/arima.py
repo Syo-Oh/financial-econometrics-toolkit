@@ -34,13 +34,20 @@ NO_SEASON: SeasonalOrder = (0, 0, 0, 0)
 
 @dataclass(frozen=True)
 class ArimaResult(EstimationResult):
-    """Estimated ARIMA-type model."""
+    """Estimated ARIMA-type model.
+
+    All results are in the units of the data. Only ``native`` refers to the series divided
+    by ``scale`` (and regressors divided by ``exog_scale``), because the optimiser is
+    unreliable for very small or large numbers such as yield changes in decimals.
+    """
 
     order: Order = (0, 0, 0)
     seasonal_order: SeasonalOrder = NO_SEASON
     residuals: pd.Series = field(default_factory=pd.Series, repr=False, compare=False)
     index: pd.Index = field(default_factory=lambda: pd.RangeIndex(0), repr=False, compare=False)
     converged: bool = True
+    scale: float = 1.0
+    exog_scale: tuple[float, ...] = ()
 
     @property
     def arma_parameters(self) -> int:
@@ -63,13 +70,15 @@ class ArimaResult(EstimationResult):
         names = self.spec["exog"]
         if names and (exog is None or len(exog) != horizon):
             raise SpecificationError(f"provide {horizon} future values of {names} in exog")
-        future = exog[names].to_numpy(dtype=float) if names and exog is not None else None
+        future = None
+        if names and exog is not None:
+            future = exog[names].to_numpy(dtype=float) / np.asarray(self.exog_scale)
         prediction = self.native.get_forecast(horizon, exog=future)
-        bounds = np.asarray(prediction.conf_int(alpha=1 - level))
+        bounds = np.asarray(prediction.conf_int(alpha=1 - level)) * self.scale
         return pd.DataFrame(
             {
-                "mean": np.asarray(prediction.predicted_mean),
-                "std_error": np.asarray(prediction.se_mean),
+                "mean": np.asarray(prediction.predicted_mean) * self.scale,
+                "std_error": np.asarray(prediction.se_mean) * self.scale,
                 "lower": bounds[:, 0],
                 "upper": bounds[:, 1],
             },
@@ -123,7 +132,7 @@ def fit_arima(
     robust
         Sandwich standard errors that remain valid for non-normal errors.
     """
-    y = as_series(series, "series")
+    y = as_series(series, "series", in_order=True)
     regressors = _check_exog(exog, y)
     minimum = sum(order) + sum(seasonal_order[:3]) + order[1]
     minimum += (seasonal_order[0] + seasonal_order[1] + seasonal_order[2]) * seasonal_order[3]
@@ -131,6 +140,8 @@ def fit_arima(
         raise DataError(f"{len(y)} observations are too few for order {order} {seasonal_order}")
 
     names = [] if regressors is None else list(regressors.columns)
+    scale = _typical_change(y.to_numpy(), order, seasonal_order)
+    exog_scale = [] if regressors is None else [float(s) or 1.0 for s in regressors.std()]
     with warnings.catch_warnings():
         # Starting values are searched numerically; only the final outcome matters, and
         # convergence is checked explicitly below.
@@ -138,8 +149,8 @@ def fit_arima(
         warnings.filterwarnings("ignore", message="Maximum Likelihood optimization failed")
         try:
             model = ARIMA(
-                y.reset_index(drop=True),
-                exog=None if regressors is None else regressors.reset_index(drop=True),
+                y.reset_index(drop=True) / scale,
+                exog=None if regressors is None else regressors.reset_index(drop=True) / exog_scale,
                 order=order,
                 seasonal_order=seasonal_order,
                 trend=trend,
@@ -160,20 +171,30 @@ def fit_arima(
             "differencing or fewer parameters"
         )
     skipped = order[1] + seasonal_order[1] * seasonal_order[3]
-    params = native.params
+    # Back to the units of the data: deterministic terms scale with y, slopes with y / x,
+    # the innovation variance with y squared; ARMA coefficients have no unit.
+    unit = pd.Series(scale, native.params.index)
+    unit[unit.index.str.startswith(("ar.", "ma."))] = 1.0
+    unit["sigma2"] = scale**2
+    for name, size in zip(names, exog_scale, strict=True):
+        unit[name] = scale / size
+    params = native.params * unit
+    shift = float(native.nobs_effective) * np.log(scale)
     return ArimaResult(
         estimator=_name(order, seasonal_order, bool(names)),
         dependent=str(series.name or "y") if isinstance(series, pd.Series) else "y",
         params=params.rename("coef"),
-        cov=pd.DataFrame(np.asarray(native.cov_params()), params.index, params.index),
+        cov=pd.DataFrame(
+            np.asarray(native.cov_params()) * np.outer(unit, unit), params.index, params.index
+        ),
         nobs=int(native.nobs),
         cov_description="robust (sandwich)" if robust else "maximum likelihood (OPG)",
         df_inference=None,
         fit_stats={
-            "loglik": float(native.llf),
-            "aic": float(native.aic),
-            "bic": float(native.bic),
-            "hqic": float(native.hqic),
+            "loglik": float(native.llf) - shift,
+            "aic": float(native.aic) + 2 * shift,
+            "bic": float(native.bic) + 2 * shift,
+            "hqic": float(native.hqic) + 2 * shift,
         },
         spec={
             "order": order,
@@ -188,10 +209,24 @@ def fit_arima(
         order=order,
         seasonal_order=seasonal_order,
         # The first residuals of a differenced model only reflect the unknown start.
-        residuals=pd.Series(np.asarray(native.resid), y.index, name="residual").iloc[skipped:],
+        residuals=pd.Series(np.asarray(native.resid) * scale, y.index, name="residual").iloc[
+            skipped:
+        ],
         index=y.index,
         converged=converged,
+        scale=scale,
+        exog_scale=tuple(exog_scale),
     )
+
+
+def _typical_change(y: np.ndarray, order: Order, seasonal: SeasonalOrder) -> float:
+    """Standard deviation of the series after differencing, or 1 if it is constant."""
+    for _ in range(order[1]):
+        y = np.diff(y)
+    for _ in range(seasonal[1]):
+        y = y[seasonal[3] :] - y[: -seasonal[3]]
+    size = float(np.std(y))
+    return size if size > 0 else 1.0
 
 
 def _check_exog(exog: pd.DataFrame | None, y: pd.Series) -> pd.DataFrame | None:
@@ -241,7 +276,8 @@ def select_arima(
 
     ``d`` is an input because likelihoods of models with different d refer to different
     data and cannot be compared; decide it with unit-root tests. Models that fail or do
-    not converge stay in the table with a reason and cannot be selected. Inference after
+    not converge stay in the table with a reason and cannot be selected; a warning lists
+    them. Inference after
     this search ignores that the model was selected on the same data.
     """
     rows: list[dict[str, Any]] = []
@@ -262,6 +298,14 @@ def select_arima(
         rows.append(row)
     if not candidates:
         raise EstimationError("no candidate model converged")
+    excluded = [(row["p"], d, row["q"]) for row in rows if row["status"] != "ok"]
+    if excluded:
+        warnings.warn(
+            f"{len(excluded)} of {len(rows)} models failed or did not converge and were not "
+            f"considered: {excluded}",
+            EstimationWarning,
+            stacklevel=2,
+        )
     table = pd.DataFrame(rows).sort_values(criterion, ignore_index=True)
     best = min(candidates.values(), key=lambda result: result.fit_stats[criterion])
     return ArimaSelection(table, best, criterion)
@@ -309,7 +353,7 @@ def rolling_arima_forecast(
         ``actual``, ``forecast`` and ``naive`` (last value) for every period after the
         initial window.
     """
-    y = as_series(series, "series")
+    y = as_series(series, "series", in_order=True)
     if not 10 <= initial < len(y):
         raise SpecificationError("initial must leave observations for evaluation")
     if refit_every < 1:
@@ -318,8 +362,9 @@ def rolling_arima_forecast(
     for start in range(initial, len(y), refit_every):
         stop = min(start + refit_every, len(y))
         fitted = fit_arima(y.iloc[:start], order, trend=trend)
-        extended = fitted.native.append(y.iloc[start:stop].set_axis(range(start, stop)))
-        forecasts[start - initial : stop - initial] = np.asarray(
+        new = y.iloc[start:stop].set_axis(range(start, stop)) / fitted.scale
+        extended = fitted.native.append(new)
+        forecasts[start - initial : stop - initial] = fitted.scale * np.asarray(
             extended.predict(start=start, end=stop - 1)
         )
     actual = y.iloc[initial:]

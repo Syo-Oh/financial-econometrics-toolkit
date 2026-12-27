@@ -12,6 +12,7 @@ from fin_econometrics.data import synthetic as syn
 from fin_econometrics.utils import (
     DataError,
     EstimationError,
+    EstimationWarning,
     SpecificationError,
 )
 
@@ -210,7 +211,8 @@ def test_selection_finds_the_true_order_and_keeps_failures(monkeypatch):
         return original(series, order, **kwargs)
 
     monkeypatch.setattr(arima, "fit_arima", sometimes)
-    table = ts.select_arima(y.head(300), d=0, max_p=1, max_q=0).table
+    with pytest.warns(EstimationWarning, match="1 of 2 models failed"):
+        table = ts.select_arima(y.head(300), d=0, max_p=1, max_q=0).table
     assert table.loc[table["p"] == 1, "status"].item() == "planted failure"
 
 

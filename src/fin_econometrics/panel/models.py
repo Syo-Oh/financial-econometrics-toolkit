@@ -33,6 +33,7 @@ from fin_econometrics.utils.exceptions import (
     EstimationWarning,
     SpecificationError,
 )
+from fin_econometrics.utils.periods import period_numbers
 from fin_econometrics.utils.results import EstimationResult, SampleInfo
 
 PanelCovariance = Literal["cluster", "conventional", "robust", "driscoll-kraay"]
@@ -272,8 +273,8 @@ def first_difference(
     With two periods it equals fixed effects. With more, a large gap between the two
     estimates suggests that strict exogeneity fails or that effects build up slowly.
     Differences across gaps of single entities are not used. A period in which no entity is
-    observed does not count as a gap: with biennial data differences span two years. For
-    integer periods this is reported when spacing is irregular.
+    observed does not count as a gap: with biennial data differences span two years. This is
+    reported when the spacing is irregular (for dates only if they are periods or integers).
     """
     panel = _prepare(data, formula, entity, time, cov_type, cluster, missing, drop_intercept=True)
     invariant = [
@@ -284,15 +285,14 @@ def first_difference(
     if invariant:
         raise SpecificationError(f"regressors do not vary over time: {invariant}")
     notes = ["R-squared refers to the differenced equation"]
-    periods = np.unique(panel.design.data[time].to_numpy())
-    if np.issubdtype(periods.dtype, np.integer):
-        steps = np.diff(periods)
-        if steps.min() != steps.max():
-            after = periods[1:][steps > steps.min()].tolist()
-            notes.append(
-                f"differences ending in {after} span periods that no entity is observed in"
-            )
-            warnings.warn(notes[-1], DataHandlingWarning, stacklevel=2)
+    labels = panel.design.data[time]
+    numbers = period_numbers(labels).to_numpy()
+    unique, first = np.unique(numbers, return_index=True)
+    steps = np.diff(unique)
+    if steps.min() != steps.max():
+        after = labels.iloc[first[1:][steps > steps.min()]].astype(str).tolist()
+        notes.append(f"differences ending in {after} span periods that no entity is observed in")
+        warnings.warn(notes[-1], DataHandlingWarning, stacklevel=2)
     return _package(
         "First difference",
         FirstDifferenceOLS(panel.y, panel.X),

@@ -21,6 +21,7 @@ from fin_econometrics.utils.exceptions import (
     DataHandlingWarning,
     SpecificationError,
 )
+from fin_econometrics.utils.periods import require_time_order
 from fin_econometrics.utils.results import SampleInfo
 
 MissingPolicy = Literal["drop", "raise"]
@@ -246,8 +247,13 @@ def build_design(
     )
 
 
-def as_series(values: Any, name: str = "series", *, allow_missing: bool = False) -> pd.Series:
-    """Validate one-dimensional numeric input and return it as a float Series."""
+def as_series(
+    values: Any, name: str = "series", *, allow_missing: bool = False, in_order: bool = False
+) -> pd.Series:
+    """Validate one-dimensional numeric input and return it as a float Series.
+
+    With ``in_order`` an index of dates must be increasing.
+    """
     if np.ndim(values) > 1:
         if np.shape(values)[1] != 1:
             raise DataError(f"{name} must have one column, got {np.shape(values)[1]}")
@@ -263,4 +269,6 @@ def as_series(values: Any, name: str = "series", *, allow_missing: bool = False)
             f"{name} has {int(series.isna().sum())} missing values. Time-series methods "
             "need an explicit decision, see fin_econometrics.data.handle_missing."
         )
+    if in_order:
+        require_time_order(series.index, name)
     return series

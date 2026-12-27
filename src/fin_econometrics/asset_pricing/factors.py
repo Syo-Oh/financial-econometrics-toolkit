@@ -16,12 +16,17 @@ import numpy as np
 import pandas as pd
 
 from fin_econometrics.utils.exceptions import DataError, DataHandlingWarning
+from fin_econometrics.utils.periods import refuse_text_dates
 
 # Codes for missing values in Kenneth French's data library.
 _FRENCH_MISSING = (-99.99, -999.0)
+# Titles of blocks in portfolio files that hold numbers of firms, sizes or ratios.
+_FRENCH_LEVELS = re.compile(r"number of firms|firm size|market cap|average of (be|op|inv)", re.I)
 
 
-def read_french_csv(path: str | Path, *, block: int = 0) -> pd.DataFrame:
+def read_french_csv(
+    path: str | Path, *, block: int = 0, percent: bool | None = None
+) -> pd.DataFrame:
     """Read a CSV file downloaded from Kenneth French's data library.
 
     The files contain free text, a block of monthly (or daily) returns in percent and
@@ -34,6 +39,9 @@ def read_french_csv(path: str | Path, *, block: int = 0) -> pd.DataFrame:
         The extracted CSV file. Nothing is downloaded.
     block
         Position of the block: 0 is the first, normally monthly or daily returns.
+    percent
+        Whether the block is in percent and is divided by 100. By default this is so
+        unless its title announces numbers of firms, firm sizes or characteristics.
     """
     lines = Path(path).read_text(encoding="latin-1").splitlines()
     data_row = re.compile(r"^\s*(\d{4}|\d{6}|\d{8})\s*,")
@@ -65,7 +73,13 @@ def read_french_csv(path: str | Path, *, block: int = 0) -> pd.DataFrame:
     if frequency:
         dates = dates.to_period(frequency).to_timestamp(how="end").normalize()
     values = frame.apply(pd.to_numeric)
-    values = values.mask(values.isin(_FRENCH_MISSING)) / 100
+    values = values.mask(values.isin(_FRENCH_MISSING))
+    if percent is None:
+        above = [i for i in range(start - 1) if data_row.match(lines[i])]
+        title = " ".join(lines[above[-1] + 1 if above else 0 : start - 1])
+        percent = _FRENCH_LEVELS.search(title) is None
+    if percent:
+        values = values / 100
     values.columns = values.columns.str.strip()
     values.index = pd.DatetimeIndex(dates, name="date")
     return values
@@ -113,6 +127,7 @@ def align_returns(
             if not isinstance(frame.index, pd.DatetimeIndex):
                 raise DataError(f"{name} needs a DatetimeIndex to match by period")
             frame.index = frame.index.to_period(frequency).to_timestamp(how="end").normalize()
+        refuse_text_dates(frame.index, name)
         if frame.index.has_duplicates:
             raise DataError(f"{name} has repeated dates")
     common = assets.index.intersection(prepared.index).sort_values()
@@ -127,8 +142,13 @@ def align_returns(
             stacklevel=2,
         )
     assets, prepared = assets.loc[common].astype(float), prepared.loc[common].astype(float)
-    ratio = float(np.nanmedian(assets.std()) / np.nanmedian(prepared.std()))
-    if ratio > 20 or ratio < 1 / 20:
+    # Single stocks in decimals reach a twelfth of the volatility of factors in percent.
+    # The risk-free rate hardly varies and would distort the comparison.
+    risks = prepared.drop(columns=[risk_free] if risk_free is not None else [])
+    ratio = float(
+        np.nanmedian(assets.std()) / np.nanmedian((risks if len(risks.columns) else prepared).std())
+    )
+    if ratio > 20 or ratio < 1 / 8:
         warnings.warn(
             f"typical volatility of returns and factors differs by a factor of {ratio:.3g}; "
             "one of them may be in percent",

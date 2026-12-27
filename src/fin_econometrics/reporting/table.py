@@ -63,6 +63,9 @@ class ResearchTable:
         Digits after the decimal point for floating-point cells.
     label
         LaTeX label for cross-references.
+    group_integers
+        Write integers with thousands separators. Right for counts, wrong for years and
+        security codes.
     """
 
     columns: tuple[str, ...]
@@ -72,6 +75,7 @@ class ResearchTable:
     subheader: tuple[str, ...] | None = None
     decimals: int = 3
     label: str = ""
+    group_integers: bool = True
 
     def __post_init__(self) -> None:
         width = len(self.columns)
@@ -90,7 +94,7 @@ class ResearchTable:
         if isinstance(cell, bool | np.bool_):
             return "Yes" if cell else "No"
         if isinstance(cell, int | np.integer):
-            return f"{cell:,}"
+            return f"{cell:,}" if self.group_integers else str(cell)
         if not np.isfinite(cell):
             return "" if np.isnan(cell) else str(cell)
         return f"{cell:,.{self.decimals}f}"
@@ -170,7 +174,9 @@ class ResearchTable:
             return escaped + stars
 
         def line(cells: Sequence[Cell]) -> str:
-            return " & ".join(text(cell) for cell in cells) + r" \\"
+            row = " & ".join(text(cell) for cell in cells) + r" \\"
+            # After a line break or rule LaTeX would read these as the start of an option.
+            return f"{{{row[0]}}}{row[1:]}" if row[0] in "[*" else row
 
         lines = [r"\begin{table}[htbp]", r"\centering"]
         if self.title:
@@ -211,7 +217,11 @@ class ResearchTable:
         return target
 
     def to_excel(self, path: str | Path) -> Path:
-        """Write a workbook with one formatted sheet. Numbers stay numeric."""
+        """Write a workbook with one formatted sheet.
+
+        Numbers stay numeric. Coefficients with stars and standard errors in parentheses
+        are text, because the marks are part of the cell.
+        """
         from openpyxl import Workbook
 
         target = _prepare(path)
@@ -242,7 +252,9 @@ class ResearchTable:
                 if numeric and np.isfinite(float(cell)):  # type: ignore[arg-type]
                     integer = isinstance(cell, int | np.integer)
                     target = sheet.cell(row_number, column, int(cell) if integer else float(cell))  # type: ignore[arg-type]
-                    target.number_format = "#,##0" if integer else f"#,##0.{'0' * self.decimals}"
+                    decimals = 0 if integer else self.decimals
+                    grouped = "#,##0" if self.group_integers or not integer else "0"
+                    target.number_format = grouped + (f".{'0' * decimals}" if decimals else "")
                 else:
                     target = sheet.cell(row_number, column)
                     text = self.format_cell(cell)
@@ -333,8 +345,13 @@ def table_from_frame(
     decimals: int = 3,
     index_name: str = "",
     label: str = "",
+    group_integers: bool = False,
 ) -> ResearchTable:
-    """Convert any DataFrame, for example from ``descriptive``, to a research table."""
+    """Convert any DataFrame, for example from ``descriptive``, to a research table.
+
+    Integers are written without separators, since they may be years or security codes;
+    ``group_integers=True`` turns 12345 into 12,345.
+    """
 
     def name(value: object) -> str:
         parts = value if isinstance(value, tuple) else (value,)
@@ -364,4 +381,5 @@ def table_from_frame(
         notes=tuple(notes),
         decimals=decimals,
         label=label,
+        group_integers=group_integers,
     )

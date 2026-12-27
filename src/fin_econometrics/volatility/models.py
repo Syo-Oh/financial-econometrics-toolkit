@@ -197,9 +197,9 @@ class VolatilityResult(EstimationResult):
         )
 
 
-def check_returns(returns: Any) -> pd.Series:
-    """Validate returns for volatility models."""
-    values = as_series(returns, "returns")
+def check_returns(returns: Any, scale: float = 100.0) -> pd.Series:
+    """Validate returns for volatility models that multiply them by ``scale``."""
+    values = as_series(returns, "returns", in_order=True)
     if len(values) < _MIN_OBSERVATIONS:
         raise DataError(
             f"{len(values)} returns are too few: volatility models need at least "
@@ -207,10 +207,10 @@ def check_returns(returns: Any) -> pd.Series:
         )
     if np.ptp(values.to_numpy()) == 0:
         raise DataError("the returns are constant")
-    if values.std() > 0.5:
+    if values.std() * scale > 50:
         warnings.warn(
-            f"the standard deviation of the input is {values.std():.2f}. If these are percent "
-            "returns pass scale=1; if they are prices, compute returns first.",
+            f"the standard deviation of the input is {values.std():.2f}, large for returns. If "
+            "these are percent returns pass scale=1; if they are prices, compute returns first.",
             EstimationWarning,
             stacklevel=3,
         )
@@ -250,7 +250,7 @@ def fit_volatility(
     spec = spec or VolatilitySpec()
     if scale <= 0:
         raise SpecificationError("scale must be positive")
-    values = check_returns(returns)
+    values = check_returns(returns, scale)
     try:
         native = spec.build(scale * values).fit(
             disp="off", show_warning=False, cov_type="robust" if robust else "classic"

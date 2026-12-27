@@ -13,6 +13,7 @@ from fin_econometrics.asset_pricing.factor_models import factor_regression
 from fin_econometrics.regression.linear import newey_west_lags
 from fin_econometrics.utils.design import MissingPolicy, build_design
 from fin_econometrics.utils.exceptions import DataError, EstimationWarning, SpecificationError
+from fin_econometrics.utils.periods import refuse_text_dates
 from fin_econometrics.utils.results import EstimationResult, HypothesisTest
 
 
@@ -82,6 +83,7 @@ def fama_macbeth(
     see :func:`two_pass_regression`.
     """
     design = build_design(data, formula, also_required=[time], missing=missing, caller_depth=2)
+    refuse_text_dates(design.data[time], time)
     names = list(design.X.columns)
     minimum = 2 * len(names) if min_obs is None else min_obs
     if minimum <= len(names):
@@ -93,7 +95,11 @@ def fama_macbeth(
         if len(yt) < minimum:
             skipped[period] = "too few observations"
             continue
-        coefficients, _, rank, _ = np.linalg.lstsq(Xt, yt, rcond=None)
+        # Common scale, so that the rank does not depend on units such as currency.
+        size = np.sqrt((Xt**2).mean(axis=0))
+        size[size == 0] = 1.0
+        coefficients, _, rank, _ = np.linalg.lstsq(Xt / size, yt, rcond=None)
+        coefficients = coefficients / size
         if rank < len(names):
             skipped[period] = "collinear regressors"
             continue
@@ -102,11 +108,11 @@ def fama_macbeth(
         r2[period] = 1 - float(((yt - Xt @ coefficients) ** 2).sum()) / variation
         sizes[period] = len(yt)
     T = len(slopes)
+    counts = pd.Series(skipped, dtype=object).value_counts().to_dict()
     if T < 3:
-        raise DataError(f"only {T} usable periods")
+        raise DataError(f"only {T} usable periods; skipped: {counts}")
     notes = []
     if skipped:
-        counts = pd.Series(skipped).value_counts().to_dict()
         notes.append(f"skipped {len(skipped)} periods: {counts}")
         warnings.warn(notes[-1], EstimationWarning, stacklevel=2)
     coefficients_frame = pd.DataFrame(slopes, index=names).T.rename_axis(time)

@@ -80,6 +80,24 @@ def test_dates_are_refused_where_zero_marks_never_treated(staggered):
         cs.twfe_did(dated, "y", "treated", **IDS)
 
 
+def test_month_codes_are_not_used_as_event_time():
+    data = did_data(60, 24, cohorts={12: 0.5}, seed=1).frame
+
+    def month(period):
+        return 200500 + (period - 1) // 12 * 100 + (period - 1) % 12 + 1
+
+    data["month"] = month(data["period"])
+    data["first"] = month(data["first_treated"]).where(data["first_treated"] > 0, 0)
+    with pytest.raises(DataError, match="year \\* 12"):
+        cs.event_study(data, "y", "first", entity="unit", time="month", window=(-3, 3))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        coded = pn.first_difference(data, "y ~ treated", entity="unit", time="month")
+    assert coded.params["treated"] == pytest.approx(
+        pn.first_difference(data, "y ~ treated", **IDS).params["treated"]
+    )
+
+
 def test_always_treated_units_are_reported_and_not_used_as_events(with_always_treated):
     data = with_always_treated
     with pytest.warns(IdentificationWarning, match="50 units are treated in every period"):

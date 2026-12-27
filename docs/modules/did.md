@@ -118,7 +118,8 @@ $$ATT(g,t)=E[Y_t-Y_{g-1}\mid G=g]-E[Y_t-Y_{g-1}\mid \text{尚未处理}],$$
 | 可逆处理 (de Chaisemartin and D'Haultfoeuille, 2020) | 未实现 | 函数会拒绝可逆处理的数据 |
 
 数据只有 0/1 处理变量时，先求首次处理时间，并检查各批次的规模。处理后又退出的数据会报错。0 表示从未受到处理，
-因此时期必须是正整数（例如年份）；日期需要先转换：
+因此时期必须是正整数（例如年份）。日期需要先转换；`201501` 这样的月份代码也不行，因为相减得不到期数，可改用
+`year * 12 + month`：
 
 ```python
 from fin_econometrics.causal import describe_treatment, first_treatment_period

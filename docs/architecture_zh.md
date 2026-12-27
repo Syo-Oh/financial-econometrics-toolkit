@@ -18,7 +18,7 @@
 
 ```text
 src/fin_econometrics/
-├── utils/           结果对象、公式与样本、异常、实验记录（不依赖其他模块）
+├── utils/           结果对象、公式与样本、时期、异常、实验记录（不依赖其他模块）
 ├── data/            读入、检验、变换、模拟数据
 ├── descriptive/     描述统计
 ├── diagnostics/     残差与设定检验

@@ -12,6 +12,7 @@ from statsmodels.stats.diagnostic import breaks_cusumolsresid
 from fin_econometrics.regression.linear import CovarianceType, ols
 from fin_econometrics.utils.design import build_design
 from fin_econometrics.utils.exceptions import SpecificationError
+from fin_econometrics.utils.periods import require_time_order
 from fin_econometrics.utils.results import HypothesisTest, wald_test
 
 
@@ -120,7 +121,9 @@ def sup_wald_test(
     if not 0.05 <= trim < 0.5:
         raise SpecificationError("trim must be between 0.05 and 0.5")
     design = build_design(data, formula, caller_depth=2)
+    require_time_order(design.data.index, "data")
     X, y = design.X.to_numpy(), design.y.to_numpy()
+    X = X / np.sqrt((X**2).mean(axis=0))  # the statistic does not depend on units
     n, k = X.shape
     first, last = int(np.ceil(trim * n)), int(np.floor((1 - trim) * n))
     if first <= k + 1:
@@ -131,6 +134,12 @@ def sup_wald_test(
         gap, variance = np.zeros(k), np.zeros((k, k))
         for sign, part in ((-1, slice(None, split)), (1, slice(split, None))):
             Xp, yp = X[part], y[part]
+            if np.linalg.matrix_rank(Xp) < k:
+                raise SpecificationError(
+                    f"the regressors are collinear in {'the first' if sign < 0 else 'the last'} "
+                    f"{len(yp)} observations, for example a dummy that does not vary there; no "
+                    "break in its coefficient can be tested"
+                )
             bread = np.linalg.inv(Xp.T @ Xp)
             beta = bread @ (Xp.T @ yp)
             residual = yp - Xp @ beta

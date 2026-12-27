@@ -63,9 +63,13 @@ def diebold_mariano(
     The test compares forecasts, not models. For nested models with estimated parameters
     the normal approximation fails (Clark and McCracken, 2001; West, 2006).
     """
-    a, b = as_series(loss_a, "loss_a"), as_series(loss_b, "loss_b")
+    a = as_series(loss_a, "loss_a", in_order=True)
+    b = as_series(loss_b, "loss_b", in_order=True)
     if len(a) != len(b):
         raise DataError("the loss series differ in length")
+    labelled = isinstance(loss_a, pd.Series) and isinstance(loss_b, pd.Series)
+    if labelled and not a.index.equals(b.index):
+        raise DataError("the loss series have a different index; align them by date first")
     d = a.to_numpy() - b.to_numpy()
     n = len(d)
     if n < 10:

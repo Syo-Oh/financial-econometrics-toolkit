@@ -14,6 +14,7 @@ from fin_econometrics.data.transforms import panel_shift
 from fin_econometrics.regression.linear import CovarianceType, ols
 from fin_econometrics.utils.design import require_columns
 from fin_econometrics.utils.exceptions import DataError, DataHandlingWarning, SpecificationError
+from fin_econometrics.utils.periods import period_numbers, refuse_text_dates
 
 
 def assign_portfolios(
@@ -39,7 +40,7 @@ def assign_portfolios(
         ``[0.3, 0.7]``.
     breakpoint_sample
         Boolean Series marking the observations that determine the breakpoints, such as
-        NYSE stocks. All observations are assigned.
+        NYSE stocks. Missing counts as ``False``. All observations are assigned.
 
     Returns
     -------
@@ -50,11 +51,15 @@ def assign_portfolios(
     keys = [by] if isinstance(by, str) else list(by)
     require_columns(data, [signal, *keys])
     levels = (
-        np.arange(1, quantiles) / quantiles if isinstance(quantiles, int) else np.asarray(quantiles)
+        np.arange(1, quantiles) / quantiles
+        if isinstance(quantiles, int | np.integer)
+        else np.asarray(quantiles)
     )
     if len(levels) == 0 or (np.diff(levels) <= 0).any() or levels[0] <= 0 or levels[-1] >= 1:
         raise SpecificationError("quantiles must be an integer above 1 or increasing in (0, 1)")
-    basis = data[signal] if breakpoint_sample is None else data[signal].where(breakpoint_sample)
+    basis = data[signal]
+    if breakpoint_sample is not None:
+        basis = basis.where(_true_values(breakpoint_sample))
     grouped = basis.groupby([data[key] for key in keys])
     cuts = pd.DataFrame({level: grouped.transform("quantile", q=level) for level in levels})
     tied = cuts.diff(axis=1).le(0).any(axis=1)
@@ -71,6 +76,14 @@ def assign_portfolios(
     return position.astype("Int64").mask(undefined).rename(f"{signal}_portfolio")
 
 
+def _true_values(condition: pd.Series) -> pd.Series:
+    """Convert to plain booleans, with missing values as ``False``."""
+    try:
+        return condition.astype("boolean").fillna(False).astype(bool)
+    except (TypeError, ValueError) as error:
+        raise SpecificationError(f"a breakpoint sample must be true or false: {error}") from error
+
+
 def _breakpoint_mask(data: pd.DataFrame, condition: str | None) -> pd.Series | None:
     """Evaluate the condition that selects the stocks defining the breakpoints."""
     if condition is None:
@@ -78,7 +91,7 @@ def _breakpoint_mask(data: pd.DataFrame, condition: str | None) -> pd.Series | N
     values = data.eval(condition)
     if not isinstance(values, pd.Series):
         raise SpecificationError(f"{condition!r} must give one truth value per row")
-    return values.astype(bool)
+    return _true_values(values)
 
 
 def portfolio_returns(
@@ -101,6 +114,7 @@ def portfolio_returns(
     keys = [portfolio] if isinstance(portfolio, str) else list(portfolio)
     columns = [returns, *keys, time] + ([weight] if weight else [])
     require_columns(data, columns)
+    refuse_text_dates(data[time], time)
     complete = data[columns].notna().all(axis=1)
     if not complete.all():
         warnings.warn(
@@ -129,7 +143,8 @@ class PortfolioSort:
     """Result of a univariate sort.
 
     ``returns`` has one column per portfolio, named ``P1``, ``P2`` and so on, and the
-    long-short portfolio ``High-Low``. ``counts`` gives the number of stocks.
+    long-short portfolio ``High-Low``. ``counts`` gives the number of stocks behind each
+    return.
     """
 
     returns: pd.DataFrame
@@ -183,26 +198,52 @@ def sort_portfolios(
         give tiny stocks a large influence, so report both.
     breakpoint_filter
         Boolean column (or pandas query, such as ``"exchange == 'NYSE'"``) selecting the
-        stocks that define breakpoints.
+        stocks that define breakpoints. It is evaluated at the time of the signal, so
+        that a condition such as ``"price > 1"`` does not look ahead.
+
+    Warns
+    -----
+    DataHandlingWarning
+        If returns are missing, if stocks with a signal have no row in the return period
+        (often a delisting), or if a period other than the first ones has no lagged
+        signal and is left out.
     """
     if signal_lag < 0:
         raise SpecificationError("signal_lag must not be negative: that would be look-ahead")
     require_columns(data, [returns, signal, entity, time, *([weight] if weight else [])])
     if data.duplicated([entity, time]).any():
         raise DataError(f"repeated ({entity}, {time}) pairs")
+    refuse_text_dates(data[time], time)
     frame = data.reset_index(drop=True)
+    mask = _breakpoint_mask(frame, breakpoint_filter)
     used = [signal, *([weight] if weight and weight != signal else [])]
     if signal_lag:
         lagged = panel_shift(
             frame, used, entity=entity, time=time, periods=signal_lag, frequency=frequency
         )
+        if mask is not None:
+            known = frame[[entity, time]].assign(mask_=mask.astype(float))
+            moved = panel_shift(
+                known, "mask_", entity=entity, time=time, periods=signal_lag, frequency=frequency
+            )
+            mask = moved.iloc[:, 0] == 1
+        _report_lost_signals(frame, signal, entity, time, signal_lag, frequency)
         frame = frame.assign(**{f"used_{name}": lagged.iloc[:, j] for j, name in enumerate(used)})
         # The first periods have no lag by construction; that is not worth a warning.
-        observed = frame[f"used_{signal}"].groupby(frame[time]).transform("count") > 0
-        frame = frame[observed]
+        counts_by_period = frame.groupby(time)[f"used_{signal}"].count()
+        empty = counts_by_period.index[counts_by_period == 0]
+        unexpected = empty.difference(counts_by_period.index[:signal_lag])
+        if len(unexpected):
+            warnings.warn(
+                f"no lagged signal in {len(unexpected)} periods, which are left out, first "
+                f"{unexpected[0]}",
+                DataHandlingWarning,
+                stacklevel=2,
+            )
+        frame = frame[~frame[time].isin(empty)]
+        mask = None if mask is None else mask[frame.index]
     else:
         frame = frame.assign(**{f"used_{name}": frame[name] for name in used})
-    mask = _breakpoint_mask(frame, breakpoint_filter)
     portfolio = assign_portfolios(
         frame, f"used_{signal}", by=time, quantiles=quantiles, breakpoint_sample=mask
     )
@@ -210,10 +251,11 @@ def sort_portfolios(
     table = portfolio_returns(
         frame, returns, "portfolio_", time=time, weight=f"used_{weight}" if weight else None
     )
-    counts = frame.dropna(subset=[returns, "portfolio_"]).pivot_table(
+    needed = [returns, "portfolio_", *([f"used_{weight}"] if weight else [])]
+    counts = frame.dropna(subset=needed).pivot_table(
         index=time, columns="portfolio_", values=returns, aggfunc="size", fill_value=0
     )
-    highest = len(quantiles) + 1 if not isinstance(quantiles, int) else quantiles
+    highest = int(quantiles) if isinstance(quantiles, int | np.integer) else len(quantiles) + 1
     names = {number: f"P{number}" for number in range(1, highest + 1)}
     table = table.rename(columns=names).reindex(columns=list(names.values()))
     table["High-Low"] = table[names[highest]] - table[names[1]]
@@ -224,6 +266,24 @@ def sort_portfolios(
     return PortfolioSort(table, counts.rename(columns=names).rename_axis(columns=None), assignments)
 
 
+def _report_lost_signals(
+    frame: pd.DataFrame, signal: str, entity: str, time: str, lag: int, frequency: str | None
+) -> None:
+    """Warn about signals whose stock has no row in the period of the return."""
+    clock = period_numbers(frame[time], frequency)
+    target = clock + lag
+    relevant = frame[signal].notna() & target.isin(clock.unique())
+    wanted = pd.MultiIndex.from_arrays([frame.loc[relevant, entity], target[relevant]])
+    lost = int((~wanted.isin(pd.MultiIndex.from_arrays([frame[entity], clock]))).sum())
+    if lost:
+        warnings.warn(
+            f"{lost} signals are unused because the stock has no row in the return period; if it "
+            "was delisted, its last return is missing",
+            DataHandlingWarning,
+            stacklevel=3,
+        )
+
+
 def average_returns(
     returns: pd.DataFrame,
     factors: pd.DataFrame | None = None,
@@ -232,6 +292,8 @@ def average_returns(
     hac_lags: int | None = None,
 ) -> pd.DataFrame:
     """Mean return and, given factors, alpha of each column with robust t-statistics."""
+    if not returns.columns.is_unique:
+        raise DataError("the columns of returns must have different names")
     rows: dict[Hashable, dict[str, float]] = {}
     for name in returns.columns:
         series = returns[name].dropna()
@@ -245,12 +307,15 @@ def average_returns(
         }
     table = pd.DataFrame.from_dict(rows, orient="index")
     if factors is not None:
+        numbered = returns.set_axis([f"asset {j}" for j in range(returns.shape[1])], axis=1)
         model = factor_regression(
-            returns, factors.loc[returns.index], cov_type=cov_type, hac_lags=hac_lags
+            numbered, factors.loc[returns.index], cov_type=cov_type, hac_lags=hac_lags
         )
-        table["alpha"] = model.alphas["alpha"]
-        table["t_alpha"] = model.alphas["t"]
-        table["p_alpha"] = model.alphas["pvalue"]
+        table["alpha"] = model.alphas["alpha"].to_numpy()
+        table["t_alpha"] = model.alphas["t"].to_numpy()
+        table["p_alpha"] = model.alphas["pvalue"].to_numpy()
+    if isinstance(returns.columns, pd.MultiIndex):
+        return table.set_axis(returns.columns, axis=0)
     return table.rename_axis("portfolio")
 
 
@@ -268,7 +333,8 @@ def double_sort(
 ) -> pd.DataFrame:
     """Portfolio returns for a two-way sort, with columns ``(first, second)``.
 
-    The signals and weights must already be lagged. Independent sorts use separate
+    The signals, weights and the columns used in ``breakpoint_filter`` must already be
+    lagged. Independent sorts use separate
     breakpoints and may leave cells nearly empty if the signals are correlated;
     conditional sorts form the second portfolios within each of the first, which controls
     for the first signal.

@@ -20,6 +20,7 @@ from fin_econometrics.utils.design import (
     plain_dtypes,
 )
 from fin_econometrics.utils.exceptions import EstimationWarning, SpecificationError
+from fin_econometrics.utils.periods import require_time_order
 from fin_econometrics.utils.results import EstimationResult, wald_test
 
 CovarianceType = Literal["conventional", "HC0", "HC1", "HC2", "HC3", "HAC", "cluster"]
@@ -230,9 +231,7 @@ def _covariance(
     if cov_type in _HETEROSKEDASTIC:
         return {"cov_type": cov_type}, f"heteroskedasticity-robust ({cov_type})"
     if cov_type == "HAC":
-        index = design.data.index
-        if isinstance(index, pd.DatetimeIndex) and not index.is_monotonic_increasing:
-            raise SpecificationError("HAC standard errors need rows in time order; sort first")
+        require_time_order(design.data.index, "HAC standard errors")
         lags = newey_west_lags(len(design.y)) if hac_lags is None else hac_lags
         if design.sample.n_dropped:
             notes.append(
