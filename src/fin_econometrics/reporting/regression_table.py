@@ -18,12 +18,14 @@ FIT_LABELS: dict[str, str] = {
     "r2_within": "Within R-squared",
     "r2_between": "Between R-squared",
     "r2_overall": "Overall R-squared",
-    "first_stage_f": "First-stage F",
+    "avg_r2": "Average R-squared",
+    "n_periods": "Periods",
+    "first_stage_f": "Effective first-stage F",
     "loglik": "Log-likelihood",
     "aic": "AIC",
     "bic": "BIC",
 }
-_DEFAULT_FIT = ("r2", "adj_r2", "r2_within", "first_stage_f")
+_DEFAULT_FIT = ("r2", "adj_r2", "r2_within", "avg_r2", "first_stage_f", "n_periods")
 
 
 def regression_table(
