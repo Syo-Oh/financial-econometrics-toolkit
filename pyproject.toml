@@ -1,0 +1,125 @@
+[project]
+name = "fin-econometrics"
+version = "0.1.0"
+description = "Modular, tested Python toolkit for financial econometrics research"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Zhongli Wang" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Typing :: Typed",
+]
+# Rationale for every dependency (and for what was left out) is in
+# docs/architecture_zh.md.
+dependencies = [
+    "numpy>=2.1",
+    "pandas>=2.3",
+    "scipy>=1.15",
+    "patsy>=1.0",
+    "statsmodels>=0.14.6",
+    "linearmodels>=7.0",
+    "arch>=8.0",
+    "matplotlib>=3.10",
+    "openpyxl>=3.1.5",
+    "pyarrow>=19.0",
+]
+
+[project.optional-dependencies]
+# Heterogeneity-robust DID for staggered adoption (MIT licence).
+did = ["diff-diff>=4.3,<5"]
+# Regression discontinuity by the methods' own authors. GPL-3.0: this only
+# matters if you redistribute a combined work, which is why it is optional.
+rdd = ["rdrobust>=2.1.4", "rddensity>=3.0.1"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.0",
+    "pandas-stubs>=2.3",
+    "pytest>=9.0",
+    "pytest-cov>=7.0",
+    "pytest-xdist>=3.6",
+    "ruff>=0.14",
+    # Independent implementations used only to cross-check results in tests.
+    "pyfixest>=0.60",
+]
+notebook = ["jupyterlab>=4.4", "ipykernel>=6.29"]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev"]
+# The uv cache normally lives on C: while the project is on D:, so hardlinks
+# are impossible; asking for copies avoids a warning on every sync.
+link-mode = "copy"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "PD", "NPY", "RUF", "PT", "RET", "D"]
+ignore = [
+    "N803", "N806", # X, Z, T are standard econometric notation
+    "D105", "D107", # magic methods and __init__ are documented on the class
+    "RUF001", "RUF002", "RUF003", # en dashes and Greek letters are intended
+    "RET505",
+    "D401", # noun phrases read better for functions that return a quantity
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "PD"]
+"examples/**" = ["D103"]
+"scripts/**" = ["D103"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+# These packages ship no (or incomplete) type information.
+module = [
+    "patsy.*",
+    "statsmodels.*",
+    "linearmodels.*",
+    "arch.*",
+    "scipy.*",
+    "rdrobust.*",
+    "rddensity.*",
+    "diff_diff.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "slow: Monte Carlo or subprocess tests that take more than a few seconds",
+    "crosscheck: compares the toolkit with an independent implementation",
+]
+
+[tool.coverage.run]
+source = ["fin_econometrics"]
+branch = true
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
