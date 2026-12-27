@@ -19,6 +19,15 @@ from fin_econometrics.utils.exceptions import SpecificationError
 from fin_econometrics.utils.results import HypothesisTest
 
 
+def ljung_box_statistics(values: np.ndarray, lags: int) -> np.ndarray:
+    """Ljung-Box statistics for lags 1 to ``lags``, in time proportional to the sample."""
+    n = len(values)
+    centered = values - values.mean()
+    variance = centered @ centered
+    rho = np.array([centered[k:] @ centered[:-k] / variance for k in range(1, lags + 1)])
+    return n * (n + 2) * np.cumsum(rho**2 / (n - np.arange(1, lags + 1)))
+
+
 def native_regression(result: Any) -> Any:
     """Return the statsmodels results behind a toolkit result or a native object."""
     native = getattr(result, "native", None)
@@ -150,11 +159,13 @@ def ljung_box(residuals: Any, lags: int, *, model_df: int = 0) -> HypothesisTest
     values = as_series(_residuals(residuals), "residuals")
     if lags <= model_df:
         raise SpecificationError(f"lags ({lags}) must exceed model_df ({model_df})")
-    row = smd.acorr_ljungbox(values, lags=[lags], model_df=model_df).iloc[0]
+    if lags >= len(values):
+        raise SpecificationError(f"{lags} lags are too many for {len(values)} observations")
+    statistic = float(ljung_box_statistics(values.to_numpy(), lags)[-1])
     return HypothesisTest(
         name=f"Ljung-Box test ({lags} lags)",
-        statistic=float(row["lb_stat"]),
-        pvalue=float(row["lb_pvalue"]),
+        statistic=statistic,
+        pvalue=float(stats.chi2.sf(statistic, lags - model_df)),
         null="no autocorrelation",
         alternative=f"autocorrelation at some lag up to {lags}",
         distribution=f"chi2({lags - model_df})",

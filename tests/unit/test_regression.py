@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
+from statsmodels.stats.diagnostic import acorr_ljungbox
 
 from fin_econometrics import diagnostics as dg
 from fin_econometrics import regression as rg
@@ -267,6 +268,9 @@ def test_ljung_box_and_jarque_bera_by_hand(sample):
     rho = [d[k:] @ d[:-k] / (d @ d) for k in range(1, 4)]
     q = n * (n + 2) * sum(r**2 / (n - k) for k, r in enumerate(rho, start=1))
     test = dg.ljung_box(sample["x1"], 3, model_df=1)
+    other = acorr_ljungbox(x, lags=[3], model_df=1).iloc[0]
+    assert test.statistic == pytest.approx(other["lb_stat"])
+    assert test.pvalue == pytest.approx(other["lb_pvalue"])
     assert test.statistic == pytest.approx(q)
     assert test.pvalue == pytest.approx(stats.chi2.sf(q, 2))
     s, k = stats.skew(x), stats.kurtosis(x)

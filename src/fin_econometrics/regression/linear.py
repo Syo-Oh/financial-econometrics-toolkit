@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -241,8 +241,6 @@ def _covariance(
 
 def _with_model_f_test(result: RegressionResult) -> RegressionResult:
     """Add the robust F test that all slopes are zero, when it exists."""
-    from dataclasses import replace
-
     slopes = [name for name in result.params.index if name != "Intercept"]
     if not slopes:
         return result
