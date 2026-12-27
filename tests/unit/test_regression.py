@@ -287,7 +287,7 @@ def test_reset_detects_neglected_curvature():
     assert dg.reset(curved).rejects(0.001)
     augmented = curved.fitted.to_frame("f").join(frame[["x1", "x2"]])
     augmented["y"] = curved.fitted + curved.residuals
-    larger = rg.ols(augmented, "y ~ x1 + x2 + I(f**2) + I(f**3)", cov_type="HC1")
+    larger = rg.ols(augmented, "y ~ x1 + x2 + I(f**2) + I(f**3)", cov_type="HC3")
     by_hand = rg.wald_test(larger, ["I(f ** 2)", "I(f ** 3)"])
     assert dg.reset(curved).statistic == pytest.approx(by_hand.statistic, rel=1e-6)
 
@@ -339,3 +339,16 @@ def test_monte_carlo_size_of_robust_and_clustered_tests():
         rejections["cluster"] += robust.pvalues["x1"] < 0.05
     assert rejections["HC1"] / repetitions > 0.15
     assert 0.02 < rejections["cluster"] / repetitions < 0.10
+
+
+@pytest.mark.slow
+def test_reset_has_correct_size_under_heteroskedasticity():
+    """HC1 would reject about 18% of the time here: powers of the fit have high leverage."""
+    rng = np.random.default_rng(0)
+    rejections = 0
+    for _ in range(400):
+        frame = pd.DataFrame(rng.normal(size=(100, 2)), columns=["x1", "x2"])
+        noise = rng.normal(size=100) * np.sqrt(0.3 + frame["x1"] ** 2)
+        frame["y"] = 1 + 0.5 * frame["x1"] - 0.8 * frame["x2"] + noise
+        rejections += dg.reset(rg.ols(frame, "y ~ x1 + x2")).rejects(0.05)
+    assert 0.02 < rejections / 400 < 0.11

@@ -28,15 +28,25 @@ def _known(before, year):
     return False
 
 
-@pytest.mark.parametrize("folder", ["src", "examples"])
+@pytest.mark.parametrize("folder", ["src", "examples", "docs"])
 def test_every_citation_is_in_the_bibliography(folder):
     unknown = [
         f"{path.relative_to(ROOT)}: ...{before[-60:]} ({year})"
-        for path in sorted((ROOT / folder).rglob("*.py"))
+        for path in sorted((ROOT / folder).rglob("*.*"))
+        if path.suffix in {".py", ".md"}
         for before, year in _cited(path.read_text(encoding="utf-8"))
         if not _known(before, year)
     ]
     assert not unknown, "\n".join(unknown)
+
+
+def test_bibliography_keys_in_the_guides_exist_and_unverified_ones_are_flagged():
+    for path in (ROOT / "docs").rglob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"`([a-z]+(?:19|20)\d\d)`(.{0,14})", text, re.S):
+            key, after = match.groups()
+            assert key in ENTRIES, f"{path.name}: {key}"
+            assert "doi" in ENTRIES[key] or "需核实" in after, f"{path.name}: {key} needs a flag"
 
 
 def test_entries_are_complete_and_unverified_ones_are_marked():

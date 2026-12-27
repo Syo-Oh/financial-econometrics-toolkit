@@ -43,7 +43,7 @@ def escape_latex(text: str) -> str:
     return "".join(_LATEX_ESCAPES.get(character, character) for character in text)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ResearchTable:
     """Header, body and notes of a table.
 
@@ -311,6 +311,9 @@ class ResearchTable:
         lines.append(rule)
         lines += [f"Note: {note}" for note in self.notes]
         return "\n".join(lines)
+
+    def __repr__(self) -> str:
+        return self.to_text()
 
     def __str__(self) -> str:
         return self.to_text()
