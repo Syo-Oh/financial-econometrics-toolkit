@@ -38,7 +38,7 @@ class Design:
     data: pd.DataFrame
     sample: SampleInfo
     formula: str
-    environment: Any
+    design_info: Any
 
 
 def as_list(value: str | Sequence[str] | None) -> list[str]:
@@ -128,6 +128,7 @@ def build_design(
         )
     except PatsyError as error:
         raise SpecificationError(f"cannot evaluate formula {formula!r}: {error}") from error
+    design_info = X.design_info
     if y_frame.shape[1] != 1:
         raise SpecificationError(
             "the dependent variable must be one numeric column; "
@@ -183,7 +184,7 @@ def build_design(
         data=data.iloc[keep.to_numpy()],
         sample=SampleInfo(len(positional), len(X), reasons),
         formula=formula,
-        environment=environment,
+        design_info=design_info,
     )
 
 

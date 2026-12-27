@@ -23,7 +23,7 @@ dependencies = [
     "pandas>=2.3",
     "scipy>=1.15",
     "patsy>=1.0",
-    "statsmodels>=0.14.6",
+    "statsmodels>=0.15",
     "linearmodels>=7.0",
     "arch>=8.0",
     "matplotlib>=3.10",
@@ -46,6 +46,7 @@ dev = [
     "pytest-cov>=7.0",
     "pytest-xdist>=3.6",
     "ruff>=0.14",
+    "types-openpyxl>=3.1",
     # Independent implementations used only to cross-check results in tests.
     "pyfixest>=0.60",
 ]
@@ -60,6 +61,8 @@ default-groups = ["dev"]
 # The uv cache normally lives on C: while the project is on D:, so hardlinks
 # are impossible; asking for copies avoids a warning on every sync.
 link-mode = "copy"
+# Compile once at install time; otherwise the first import of every package is slow.
+compile-bytecode = true
 
 [tool.ruff]
 line-length = 100
