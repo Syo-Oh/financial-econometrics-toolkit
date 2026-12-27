@@ -413,8 +413,8 @@ def test_johansen_statistics_by_hand(pair):
     result = ts.johansen(pair.frame, lags=lags)
     np.testing.assert_allclose(result.trace["statistic"], np.cumsum(logs[::-1])[::-1], rtol=1e-3)
     np.testing.assert_allclose(result.max_eigenvalue["statistic"], logs, rtol=1e-3)
-    assert result.rank() == 1
-    assert result.rank("max_eigenvalue") == 1
+    assert result.rank(level="1%") == 1
+    assert result.rank("max_eigenvalue", "1%") == 1
 
 
 def test_johansen_rank_zero_for_independent_walks():
