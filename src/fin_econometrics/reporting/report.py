@@ -37,7 +37,7 @@ _Block = _Heading | _Text | _FigureBlock | ResearchTable
 class Report:
     """An ordered collection of content that can be exported in several formats.
 
-    Excel output contains the tables only, one sheet each.
+    Excel output has one sheet per table and one for the text, but no figures.
     """
 
     title: str
@@ -66,7 +66,7 @@ class Report:
         return self
 
     def save(self, path: str | Path) -> Path:
-        """Write the report; the suffix (.html, .md, .tex, .xlsx) sets the format."""
+        """Write the report; the suffix (.html, .md, .tex, .docx, .xlsx) sets the format."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         suffix = target.suffix.lower()
@@ -76,6 +76,8 @@ class Report:
             target.write_text(self._markdown(target), encoding="utf-8")
         elif suffix == ".tex":
             target.write_text(self._latex(target), encoding="utf-8")
+        elif suffix == ".docx":
+            self._word(target)
         elif suffix == ".xlsx":
             self._excel(target)
         else:
@@ -178,8 +180,24 @@ class Report:
             ]
         )
 
+    def _word(self, target: Path) -> None:
+        from fin_econometrics.reporting.word import WordDocument
+
+        document = WordDocument(self.title)
+        for block in self.blocks:
+            if isinstance(block, _Heading):
+                document.heading(block.text)
+            elif isinstance(block, _Text):
+                document.text(block.text)
+            elif isinstance(block, _FigureBlock):
+                document.figure(block.figure, block.caption)
+            else:
+                document.table(block)
+        document.save(target)
+
     def _excel(self, target: Path) -> None:
         from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font
 
         tables = [block for block in self.blocks if isinstance(block, ResearchTable)]
         if not tables:
@@ -188,4 +206,21 @@ class Report:
         workbook.remove(workbook.worksheets[0])
         for position, table in enumerate(tables, start=1):
             table.write_sheet(workbook.create_sheet(f"Table {position}"))
+        lines: list[_Heading | _Text] = []
+        heading: _Heading | None = None
+        for block in self.blocks:
+            if isinstance(block, _Heading):
+                heading = block
+            elif isinstance(block, _Text):
+                lines += [block] if heading is None else [heading, block]
+                heading = None
+        if lines:
+            sheet = workbook.create_sheet("Text")
+            sheet.column_dimensions["A"].width = 100
+            for row, line in enumerate(lines, start=1):
+                cell = sheet.cell(row, 1)
+                # Assigning the type keeps text such as "=x" out of formulas.
+                cell.value, cell.data_type = line.text, "s"
+                cell.font = Font(bold=isinstance(line, _Heading))
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
         workbook.save(target)

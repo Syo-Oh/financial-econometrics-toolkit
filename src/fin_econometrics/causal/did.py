@@ -8,7 +8,6 @@ requires no anticipation of treatment and no spillovers to the controls.
 
 from __future__ import annotations
 
-import keyword
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -19,7 +18,7 @@ import pandas as pd
 from fin_econometrics.panel.models import PanelResult, fixed_effects
 from fin_econometrics.panel.transform import within_transform
 from fin_econometrics.regression.linear import RegressionResult, ols
-from fin_econometrics.utils.design import as_list, require_columns
+from fin_econometrics.utils.design import as_list, quote_name, require_columns
 from fin_econometrics.utils.exceptions import (
     DataError,
     DataHandlingWarning,
@@ -60,10 +59,7 @@ def _check_binary(data: pd.DataFrame, column: str) -> None:
 
 def _named(formula_parts: Sequence[str]) -> str:
     """Join column names into a formula, quoting names that Python cannot parse."""
-    return " + ".join(
-        name if name.isidentifier() and not keyword.iskeyword(name) else f"Q({name!r})"
-        for name in formula_parts
-    )
+    return " + ".join(map(quote_name, formula_parts))
 
 
 def _require_counter(data: pd.DataFrame, time: str) -> None:

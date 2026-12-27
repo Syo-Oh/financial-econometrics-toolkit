@@ -43,6 +43,13 @@ did = ["diff-diff>=4.3,<5"]
 # Regression discontinuity by the methods' own authors. GPL-3.0: this only
 # matters if you redistribute a combined work, which is why it is optional.
 rdd = ["rdrobust>=2.1.4", "rddensity>=3.0.1"]
+# Browser workbench and Word files. Streamlit needs pyarrow<27, which is why the lock file
+# holds an older pyarrow than the newest.
+app = [
+    "fin-econometrics[did]",
+    "python-docx>=1.2",
+    "streamlit>=1.60",
+]
 
 [dependency-groups]
 dev = [
@@ -93,6 +100,7 @@ convention = "numpy"
 "tests/**" = ["D", "PD"]
 "examples/**" = ["D103", "D400"] # Chinese docstrings end with a Chinese full stop
 "scripts/**" = ["D103"]
+"src/fin_econometrics/app/messages.py" = ["E501"] # one line per translated message
 
 [tool.mypy]
 python_version = "3.12"

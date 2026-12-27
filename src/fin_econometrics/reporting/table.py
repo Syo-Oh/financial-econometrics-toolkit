@@ -285,12 +285,21 @@ class ResearchTable:
             sheet.column_dimensions[get_column_letter(column + 1)].width = min(width, 45)
 
     def save(self, path: str | Path) -> Path:
-        """Write to ``path``; the suffix (.md, .html, .tex, .csv, .xlsx) sets the format."""
+        """Write to ``path``; the suffix sets the format.
+
+        Supported are .md, .html, .tex, .csv, .xlsx and, with python-docx, .docx.
+        """
         suffix = Path(path).suffix.lower()
         if suffix == ".csv":
             return self.to_csv(path)
         if suffix == ".xlsx":
             return self.to_excel(path)
+        if suffix == ".docx":
+            from fin_econometrics.reporting.word import WordDocument
+
+            document = WordDocument()
+            document.table(self)
+            return document.save(path)
         renderers = {".md": self.to_markdown, ".html": self.to_html, ".tex": self.to_latex}
         if suffix not in renderers:
             raise DataError(f"unsupported table format {suffix!r}")

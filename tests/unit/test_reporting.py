@@ -125,9 +125,10 @@ def test_report_exports(tmp_path, table, models):
     assert r"\usepackage[UTF8]{ctex}" in latex
     assert (tmp_path / "r_figures" / "figure_1.pdf").exists()
     workbook = openpyxl.load_workbook(report.save(tmp_path / "r.xlsx"))
-    assert workbook.sheetnames == ["Table 1"]
+    assert workbook.sheetnames == ["Table 1", "Text"]
+    assert [row[0].value for row in workbook["Text"]] == ["结果", "a < b & c"]
     with pytest.raises(DataError, match="unsupported"):
-        report.save(tmp_path / "r.docx")
+        report.save(tmp_path / "r.pptx")
 
 
 def test_plain_text_is_aligned_and_unescaped(models):
@@ -137,3 +138,41 @@ def test_plain_text_is_aligned_and_unescaped(models):
     assert "\\*" not in text
     body = lines[lines.index(lines[1]) : [i for i, x in enumerate(lines) if x == lines[1]][-1]]
     assert max(len(line) for line in body) == len(lines[1])
+
+
+def test_word_file_has_the_same_cells_and_three_rules(table, tmp_path):
+    docx = pytest.importorskip("docx")
+    document = docx.Document(str(table.save(tmp_path / "table.docx")))
+    (grid,) = document.tables
+    cells = [[cell.text for cell in row.cells] for row in grid.rows]
+    assert cells[0] == list(table.columns)
+    assert cells[1] == list(table.subheader)
+    assert [row[1:] for row in cells[2:]] == table.to_frame().iloc[1:].to_numpy().tolist()
+    text = [paragraph.text for paragraph in document.paragraphs]
+    assert text[0] == "投资 50%"
+    assert list(table.notes) == text[1:]
+    # Rules only above and below the table and between its sections, never between columns.
+    xml = grid._tbl.xml
+    assert xml.count("<w:top ") == 3 * len(table.columns)
+    assert xml.count("<w:bottom ") == len(table.columns)
+    assert "<w:left " not in xml
+
+
+def test_word_report_keeps_the_order_of_its_parts(table, models, tmp_path):
+    docx = pytest.importorskip("docx")
+    report = rp.Report("报告").heading("结果").text("说明").table(table)
+    report.figure(viz.plot_coefficients(models["(2)"]), "图注")
+    document = docx.Document(str(report.save(tmp_path / "report.docx")))
+    text = [paragraph.text for paragraph in document.paragraphs]
+    assert text[:4] == ["报告", "结果", "说明", "投资 50%"]
+    assert text[-1] == "图注"
+    assert len(document.inline_shapes) == 1
+    # Wide tables stay inside the margins.
+    wide = rp.ResearchTable(columns=tuple("abc"), sections=((("x" * 80, "y" * 80, "1"),),))
+    document = docx.Document(str(wide.save(tmp_path / "wide.docx")))
+    assert sum(column.width.cm for column in document.tables[0].columns) <= 16.01
+
+
+def test_dependent_variables_can_be_relabelled(models):
+    table = rp.regression_table(models, labels={"y": "Investment"})
+    assert table.subheader[1:] == ("Investment", "Investment")

@@ -7,6 +7,7 @@ collinearity are treated the same way everywhere and are always reported.
 from __future__ import annotations
 
 import hashlib
+import keyword
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -99,6 +100,11 @@ def as_list(value: str | Sequence[str] | None) -> list[str]:
     if value is None:
         return []
     return [value] if isinstance(value, str) else list(value)
+
+
+def quote_name(name: str) -> str:
+    """Write a column name so that a formula reads it as one variable."""
+    return name if name.isidentifier() and not keyword.iskeyword(name) else f"Q({name!r})"
 
 
 def require_columns(data: pd.DataFrame, columns: Sequence[str]) -> None:

@@ -50,7 +50,7 @@ def regression_table(
     models
         Results in column order; mapping keys become column titles.
     labels
-        Printed names of coefficients.
+        Printed names of coefficients and dependent variables.
     keep
         Coefficients to show, in this order. Default: all, in order of appearance with
         the intercept last.
@@ -119,7 +119,10 @@ def regression_table(
 
     return ResearchTable(
         columns=("", *named),
-        subheader=("Dependent variable", *(model.dependent for model in results)),
+        subheader=(
+            "Dependent variable",
+            *(labels.get(model.dependent, model.dependent) for model in results),
+        ),
         sections=(tuple(body), tuple(footer)),
         title=title,
         notes=(*_automatic_notes(named, uncertainty, stars, hidden), *notes),

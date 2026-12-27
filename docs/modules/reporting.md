@@ -36,13 +36,14 @@ print(table)
 ## 导出
 
 ```python
-for suffix in ("tex", "html", "md", "csv", "xlsx"):
+for suffix in ("tex", "docx", "html", "md", "csv", "xlsx"):
     table.save(f"tables/investment.{suffix}")
 ```
 
 | 格式 | 说明 |
 |---|---|
 | `.tex` | 需要 `\usepackage{booktabs}`；中文还需要 `ctex` 和 XeLaTeX |
+| `.docx` | 三线表，西文 Times New Roman、中文宋体；需要 `uv sync --extra app` |
 | `.xlsx` | 数字保存为数值；带星号的系数和括号中的标准误是文本，因为标记属于单元格内容 |
 | `.csv` | UTF-8（带 BOM），Excel 可正确显示中文 |
 | `.html` | 可直接粘贴到 Word |
@@ -65,9 +66,10 @@ report.figure(figure, "系数与 95% 置信区间")
 report.save("report.html")  # 单个文件，图形已嵌入
 report.save("report.md")
 report.save("report.tex")
+report.save("report.docx")
 ```
 
-含中文的 `.tex` 报告用 XeLaTeX 编译。
+含中文的 `.tex` 报告用 XeLaTeX 编译。报告也可以存为 `.xlsx`：每张表一个工作表，文字在最后一个工作表中，不含图形。
 
 ## 常见错误
 
