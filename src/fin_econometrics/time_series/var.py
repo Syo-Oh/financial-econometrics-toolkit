@@ -168,7 +168,7 @@ def granger_causality(
     test = result.native.test_causality(caused, drivers, kind="f")
     df = tuple(int(value) for value in test.df)
     return HypothesisTest(
-        name="Granger causality test",
+        name=f"Granger test, {', '.join(drivers)} -> {caused}",
         statistic=float(test.test_statistic),
         pvalue=float(test.pvalue),
         null=f"lags of {', '.join(drivers)} do not help to predict {caused}",

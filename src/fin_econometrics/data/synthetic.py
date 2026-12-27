@@ -224,6 +224,7 @@ def corporate_panel(
     cash_flow = 0.08 + _entity_ar1(rng, n_firms, n_years, 0.3, 0.06)
     size = 7.0 + 1.2 * rng.standard_normal(n_firms)[firm] + 0.03 * year
     error = _entity_ar1(rng, n_firms, n_years, 0.6, 0.03)
+    size = size + _entity_ar1(rng, n_firms, n_years, 0.6, 0.15)
     interaction = epu[year] * exposure[firm]
     investment = (
         0.02

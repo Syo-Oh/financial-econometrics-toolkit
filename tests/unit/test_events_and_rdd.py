@@ -197,6 +197,8 @@ def test_rdd_robustness_tools(sharp):
     table = cs.rdd_bandwidth_sensitivity(sharp, "y", "score")
     assert ((table["lower"] < 0.4) & (table["upper"] > 0.4)).all()
     assert table["n_left"].is_monotonic_increasing
+    baseline = cs.rdd(sharp, "y", "score").to_series()
+    np.testing.assert_allclose(table.loc[1.0].astype(float), baseline.astype(float))
     placebo = cs.rdd_placebo_cutoffs(sharp, "y", "score", cutoffs=[-0.5, 0.5])
     assert (placebo["pvalue"] > 0.01).all()
     donut = cs.rdd_donut(sharp, "y", "score", radii=[0.0, 0.02])

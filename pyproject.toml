@@ -85,7 +85,7 @@ convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "PD"]
-"examples/**" = ["D103"]
+"examples/**" = ["D103", "D400"] # Chinese docstrings end with a Chinese full stop
 "scripts/**" = ["D103"]
 
 [tool.mypy]

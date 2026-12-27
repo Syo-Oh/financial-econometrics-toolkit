@@ -155,13 +155,15 @@ def _automatic_notes(
     if len(set(descriptions.values())) == 1:
         notes = [f"{kind}: {next(iter(descriptions.values()))}."]
     else:
-        detail = "; ".join(f"{name} {text}" for name, text in descriptions.items())
+        detail = "; ".join(f"{name}: {text}" for name, text in descriptions.items())
         notes = [f"{kind}: {detail}."]
     if stars:
         ordered = sorted(stars, reverse=True)
         notes.append(", ".join(f"{symbol} p < {level:g}" for level, symbol in ordered) + ".")
     if hidden:
-        notes.append(f"Coefficients not shown: {', '.join(hidden)}.")
+        # "C(year)[T.2011]" and its siblings are one set of dummies to the reader.
+        terms = dict.fromkeys(name.split("[", 1)[0] for name in hidden)
+        notes.append(f"Coefficients not shown: {', '.join(terms)}.")
     for name, model in named.items():
         if model.sample.n_dropped:
             notes.append(f"{name}: {model.sample.describe()}.")

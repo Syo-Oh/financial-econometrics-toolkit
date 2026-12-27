@@ -59,6 +59,7 @@ class RDDResult:
     lower: float
     upper: float
     bandwidth: tuple[float, float]
+    bias_bandwidth: tuple[float, float]
     n_total: tuple[int, int]
     n_effective: tuple[int, int]
     design: str
@@ -92,6 +93,7 @@ def rdd(
     controls: str | Sequence[str] = (),
     cluster: str | None = None,
     bandwidth: float | tuple[float, float] | None = None,
+    bias_bandwidth: float | tuple[float, float] | None = None,
     order: int = 1,
     kernel: Kernel = "triangular",
     missing: MissingPolicy = "drop",
@@ -116,6 +118,8 @@ def rdd(
         Cluster column for standard errors.
     bandwidth
         One value, or one for each side. By default the MSE-optimal bandwidth is used.
+    bias_bandwidth
+        Bandwidth for estimating the bias. It equals ``bandwidth`` if only that is given.
     order
         Order of the local polynomial. High-order global polynomials are misleading
         (Gelman and Imbens, 2019); 1 is the standard choice, 2 a robustness check.
@@ -128,6 +132,8 @@ def rdd(
     columns = [outcome, running, *as_list(treatment), *extra, *as_list(cluster)]
     require_columns(data, columns)
     frame = _complete(data, columns, missing, stacklevel=3)
+    if bias_bandwidth is not None and bandwidth is None:
+        raise SpecificationError("bias_bandwidth needs bandwidth")
     if order not in (1, 2):
         raise SpecificationError("order must be 1 or 2")
     if kernel not in ("triangular", "epanechnikov", "uniform"):
@@ -147,6 +153,7 @@ def rdd(
             covs=frame[extra].to_numpy(dtype=float) if extra else None,
             cluster=None if cluster is None else pd.factorize(frame[cluster])[0],
             h=None if bandwidth is None else list(np.broadcast_to(bandwidth, 2)),
+            b=None if bias_bandwidth is None else list(np.broadcast_to(bias_bandwidth, 2)),
             p=order,
             kernel=kernel[:3],
         )
@@ -162,6 +169,7 @@ def rdd(
         lower=float(robust.iloc[0]),
         upper=float(robust.iloc[1]),
         bandwidth=(float(native.bws.iloc[0, 0]), float(native.bws.iloc[0, 1])),
+        bias_bandwidth=(float(native.bws.iloc[1, 0]), float(native.bws.iloc[1, 1])),
         n_total=(n_left, n_right),
         n_effective=(int(native.N_h[0]), int(native.N_h[1])),
         design="sharp" if treatment is None else "fuzzy",
@@ -202,21 +210,22 @@ def rdd_bandwidth_sensitivity(
     multipliers: Sequence[float] = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0),
     **options: Any,
 ) -> pd.DataFrame:
-    """Estimates at multiples of the optimal bandwidth.
+    """Estimates at multiples of the optimal bandwidths for estimate and bias.
 
     Wider bandwidths reduce variance and raise bias. A credible effect does not depend on
     one particular choice. ``options`` are those of :func:`rdd`.
     """
-    base = rdd(data, outcome, running, **options).bandwidth
-    rows = {
-        multiplier: rdd(
-            data,
-            outcome,
-            running,
-            **{**options, "bandwidth": (base[0] * multiplier, base[1] * multiplier)},
-        ).to_series()
-        for multiplier in multipliers
-    }
+    base = rdd(data, outcome, running, **options)
+    rows = {}
+    for multiplier in multipliers:
+        scaled = {
+            "bandwidth": (base.bandwidth[0] * multiplier, base.bandwidth[1] * multiplier),
+            "bias_bandwidth": (
+                base.bias_bandwidth[0] * multiplier,
+                base.bias_bandwidth[1] * multiplier,
+            ),
+        }
+        rows[multiplier] = rdd(data, outcome, running, **{**options, **scaled}).to_series()
     return pd.DataFrame(rows).T.rename_axis("multiplier")
 
 

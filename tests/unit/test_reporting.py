@@ -56,8 +56,8 @@ def test_notes_disclose_standard_errors_samples_and_hidden_rows():
 
 
 def test_different_standard_errors_are_labelled_per_column(table):
-    assert "(1) conventional" in table.notes[0]
-    assert "(2) heteroskedasticity-robust" in table.notes[0]
+    assert "(1): conventional" in table.notes[0]
+    assert "(2): heteroskedasticity-robust" in table.notes[0]
 
 
 @pytest.mark.parametrize("kind", ["std_error", "statistic", "conf_int"])
@@ -128,3 +128,12 @@ def test_report_exports(tmp_path, table, models):
     assert workbook.sheetnames == ["Table 1"]
     with pytest.raises(DataError, match="unsupported"):
         report.save(tmp_path / "r.docx")
+
+
+def test_plain_text_is_aligned_and_unescaped(models):
+    text = str(rp.regression_table(models, title="Results"))
+    lines = text.splitlines()
+    assert lines[0] == "Results"
+    assert "\\*" not in text
+    body = lines[lines.index(lines[1]) : [i for i, x in enumerate(lines) if x == lines[1]][-1]]
+    assert max(len(line) for line in body) == len(lines[1])

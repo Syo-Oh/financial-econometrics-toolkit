@@ -289,8 +289,31 @@ class ResearchTable:
     def _repr_html_(self) -> str:
         return self.to_html()
 
+    def to_text(self) -> str:
+        """Aligned plain text for the console."""
+        rows = [list(self.columns)]
+        if self.subheader is not None:
+            rows.append(list(self.subheader))
+        header = len(rows)
+        breaks = []
+        for section in self.sections:
+            breaks.append(len(rows))
+            rows += [[self.format_cell(cell) for cell in row] for row in section]
+        widths = [max(len(row[j]) for row in rows) for j in range(len(self.columns))]
+        rule = "-" * (sum(widths) + 2 * (len(widths) - 1))
+        lines = [self.title] if self.title else []
+        for position, row in enumerate(rows):
+            if position == 0 or position in breaks[1:] or position == header:
+                lines.append(rule)
+            cells = [row[0].ljust(widths[0])]
+            cells += [text.rjust(width) for text, width in zip(row[1:], widths[1:], strict=True)]
+            lines.append("  ".join(cells).rstrip())
+        lines.append(rule)
+        lines += [f"Note: {note}" for note in self.notes]
+        return "\n".join(lines)
+
     def __str__(self) -> str:
-        return self.to_markdown()
+        return self.to_text()
 
 
 def _prepare(path: str | Path) -> Path:

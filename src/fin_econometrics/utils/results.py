@@ -107,7 +107,9 @@ class HypothesisTest:
         if self.critical_values:
             values = ", ".join(f"{k}: {v:.3f}" for k, v in self.critical_values.items())
             lines.append(f"  critical values: {values}")
-        lines += [f"  {key}: {value}" for key, value in self.details.items()]
+        for key, value in self.details.items():
+            shown = f"{value:.4g}" if isinstance(value, float) else value
+            lines.append(f"  {key}: {shown}")
         lines += [f"  note: {note}" for note in self.notes]
         return "\n".join(lines)
 
