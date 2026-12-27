@@ -67,6 +67,19 @@ print(cumulative_returns(simple_returns(prices).dropna()).iloc[-1])  # -1%
 print(np.exp(log_returns(prices).sum()) - 1)  # 同样是 -1%
 ```
 
+## 函数一览
+
+| 函数 | 用途与注意事项 |
+|---|---|
+| `missing_summary`、`find_duplicates`、`detect_outliers` | 只报告，不修改数据 |
+| `check_time_index` | 日期是否有序、唯一、等频 |
+| `excess_returns` | 减去**同频率**的无风险利率 |
+| `percentage_change` | 分母取绝对值，因此基期为负时符号仍正确 |
+| `lag`、`lead`、`first_difference` | 单一时间序列，按行移动 |
+| `panel_shift`、`panel_difference` | 面板数据，按日历移动 |
+| `rolling_mean`、`rolling_std` | 只使用过去的数据；窗口不足时为缺失值 |
+| `annualize_return`、`annualize_volatility` | 几何平均年化；波动率乘以 $\sqrt{\text{每年期数}}$，假设无序列相关 |
+
 ## 缩尾与缺失值
 
 `winsorize(values, 0.01, 0.99, by=...)` 把极端值替换为分位数。通常按年份缩尾，以免用未来的信息

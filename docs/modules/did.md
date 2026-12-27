@@ -117,6 +117,15 @@ $$ATT(g,t)=E[Y_t-Y_{g-1}\mid G=g]-E[Y_t-Y_{g-1}\mid \text{尚未处理}],$$
 | Sun–Abraham、插补法 (Borusyak, Jaravel and Spiess, 2024) | 计划中 | 分批处理的替代方法 |
 | 可逆处理 (de Chaisemartin and D'Haultfoeuille, 2020) | 未实现 | 函数会拒绝可逆处理的数据 |
 
+数据只有 0/1 处理变量时，先求首次处理时间，并检查各批次的规模。处理后又退出的数据会报错：
+
+```python
+from fin_econometrics.causal import describe_treatment, first_treatment_period
+
+staggered["first"] = first_treatment_period(staggered, "treated", **ids)
+print(describe_treatment(staggered, "first", **ids))
+```
+
 ## 标准误
 
 按处理分配的层级聚类。政策在省级实施，就按省聚类，即使数据是企业层面的。忽略序列相关会严重低估标准误

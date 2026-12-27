@@ -80,6 +80,9 @@ sort = sort_portfolios(
 print(sort.summary().round(4))
 ```
 
+`sort_portfolios` 由三个可以单独使用的步骤组成：`assign_portfolios` 分组，`portfolio_returns` 计算组合收益，
+`average_returns` 检验平均收益；传入因子时还给出 alpha。
+
 三个必须明确的选择：
 
 1. **信号何时已知。** `signal_lag` 默认为 1，用上一期的信号。示例数据的特征已经滞后，因此设为 0。年报数据通常
@@ -134,7 +137,7 @@ from fin_econometrics.asset_pricing import performance_summary
 print(performance_summary(sort.returns[["High-Low"]]).round(3))
 ```
 
-夏普比率本身有估计误差 (Lo, 2002)：十年月度数据的年化标准误约为 0.3。
+`drawdowns` 返回每一期相对历史最高点的损失。夏普比率本身有估计误差 (Lo, 2002)：十年月度数据的年化标准误约为 0.3。
 
 ## 常见错误
 

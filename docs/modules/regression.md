@@ -73,6 +73,17 @@ print(wald_test(clustered, "x1 = 0.5, x2 = -0.8"))
 **交互项。** 模型 $y=\beta_1x+\beta_2z+\beta_3xz+\varepsilon$ 中，$\beta_1$ 是 $z=0$ 时 $x$ 的效应，不是平均效应。
 $z=0$ 没有意义时，先把 $z$ 减去均值。
 
+**加权最小二乘 (WLS)。** `wls(data, formula, weights="w")` 最小化 $\sum_i w_i(y_i-x_i'b)^2$。两种情形需要它：每个
+观测值是不同数量个体的均值（权重为个体数），或抽样概率不同（权重为其倒数）。即使权重来自方差模型，也应使用稳健
+标准误，因为方差模型可能是错的。
+
+```python
+from fin_econometrics.regression import wls
+
+weighted = wls(data.assign(group_size=1 + data.index % 5), "y ~ x1 + x2", weights="group_size")
+print(weighted.coef_table().round(3))
+```
+
 ## 诊断
 
 ```python
@@ -92,6 +103,9 @@ print(influence(conventional).head())
 | Breusch–Godfrey | 序列相关 | HAC 标准误，或改变动态设定 |
 | 方差膨胀因子 | 解释变量高度相关 | 标准误已经反映了这一点，不要仅因此删除变量 |
 
+每个检验也可以单独调用：`breusch_pagan`、`white`、`reset`、`breusch_godfrey`、`durbin_watson`、`ljung_box`、
+`jarque_bera`。`newey_west_lags(n)` 给出 HAC 默认使用的滞后阶数 $\lfloor 4(n/100)^{2/9}\rfloor$。
+
 除 Breusch–Godfrey 外，这些检验都假设观测值相互独立。上面的示例数据在组内相关，因此即使线性模型完全正确，
 它们也会过度拒绝：模拟中名义水平 5% 的异方差检验拒绝率约为 20%–26%。
 
@@ -103,6 +117,18 @@ print(influence(conventional).head())
 small = ols(data, "y ~ x1")
 print(compare_models({"small": small, "large": robust}))
 ```
+
+嵌套模型可以正式检验：
+
+```python
+from fin_econometrics.regression import f_test_nested, likelihood_ratio_test
+
+print(f_test_nested(small, robust))  # 假设同方差
+print(likelihood_ratio_test(small, robust))  # 假设误差正态且独立
+print(wald_test(robust, "x2 = 0"))  # 使用模型的稳健协方差矩阵
+```
+
+误差异方差或聚类时，F 检验和似然比检验不正确，应使用 `wald_test`。
 
 AIC、BIC 和调整 R² 只能比较**同一被解释变量、同一样本**的模型；函数会检查样本是否一致。
 加入变量后 R² 提高，不说明模型更接近因果效应。

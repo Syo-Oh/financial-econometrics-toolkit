@@ -98,6 +98,7 @@ print(report.to_frame())
 `load` 支持 CSV、Excel (.xlsx)、Parquet 和 JSON 文件，并记录文件的校验和。Stata 等其他格式可先用
 `pandas.read_stata` 读取，再用 `Dataset.from_frame` 包装。数据放在哪里，见
 [data/README.md](../data/README.md)；真实数据不会进入 Git。
+练习时可以使用自带的模拟文件 `data/sample/corporate_panel.csv`。
 
 ## 4. 运行示例
 

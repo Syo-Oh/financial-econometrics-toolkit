@@ -36,6 +36,29 @@ print(return_analysis(returns, periods_per_year=252))
 - `spearman` 相关对极端值稳健；它与 `pearson` 差异很大时，应检查散点图。
 - 年化波动率 $\sigma\sqrt{252}$ 假设收益没有序列相关。
 
+按组、按期和滚动窗口汇总：
+
+```python
+from fin_econometrics.descriptive import (
+    compare_groups,
+    covariance_matrix,
+    cross_sectional_summary,
+    grouped_statistics,
+    outlier_analysis,
+    rolling_statistics,
+)
+
+print(grouped_statistics(panel, "industry", ["investment"]).head(3))
+print(cross_sectional_summary(panel, "year", columns))  # 每年横截面统计量的时间平均
+panel["high_q"] = panel["tobin_q"] > panel["tobin_q"].median()
+print(compare_groups(panel, "high_q", ["investment"]))  # Welch t 检验
+print(outlier_analysis(panel, columns, method="mad"))  # 极端值对均值和标准差的影响
+print(covariance_matrix(panel, columns))
+print(rolling_statistics(returns, 250).dropna().head(2))
+```
+
+`compare_groups` 假设观测值独立。面板数据中应改用以虚拟变量为解释变量、按个体聚类的回归。
+
 面板变量的组内与组间变异见 `panel.variation`：如果一个变量几乎只有组间变异，固定效应估计必然
 不精确。
 

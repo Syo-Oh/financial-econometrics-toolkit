@@ -6,6 +6,7 @@
 | `interim/` | 中间结果 | 否 |
 | `processed/` | 清理后的数据 | 否 |
 | `final/` | 回归使用的样本 | 否 |
+| `sample/` | 用于练习的小型**模拟**数据，不是真实企业 | 是 |
 
 `.gitignore` 排除这些目录中的所有数据文件，因为数据通常受许可限制（例如 WRDS、Wind、CSMAR）。提交代码前
 仍应检查 `git status`。

@@ -39,6 +39,21 @@ print(stationarity_summary(pd.concat([levels, changes], axis=1)).round(3))
 `reading` 列中 `conflicting` 和 `uninformative` 是正常结果：检验无法区分单位根与非常持久的平稳序列。
 经济学上的理由同样重要，例如利率不可能无限增长。
 
+**确定性成分。** `trend="c"` 只含常数，`"ct"` 再加线性趋势。它决定备择假设：对有增长趋势的序列（例如对数 GDP）使用
+`"c"`，会把趋势误认为单位根；对没有趋势的序列使用 `"ct"`，则降低功效。
+
+**滞后阶数。** 滞后太少，残差有自相关，检验水平不正确；太多则功效下降。ADF 默认用 AIC 选择，也可以用 `lags` 指定
+并检查结论是否改变。
+
+**临界值**取决于确定性成分和样本量，结果对象会列出：
+
+```python
+from fin_econometrics.time_series import adf, kpss
+
+print(adf(levels["level_ret"], trend="ct"))
+print(kpss(changes["ret"]))
+```
+
 ## ARIMA
 
 ARIMA(p, d, q)：差分 d 次后服从 ARMA(p, q)。
@@ -57,6 +72,18 @@ best = selection.best
 print(residual_diagnostics(best))
 print(best.forecast(5))
 ```
+
+已知阶数时直接用 `fit_arima` 估计。季节项和外生变量分别由 `seasonal_order` 和 `exog` 指定，即 SARIMA 与 SARIMAX：
+
+```python
+from fin_econometrics.time_series import fit_arima
+
+exog = pd.DataFrame({"x": np.random.default_rng(0).standard_normal(len(series))}, series.index)
+sarimax = fit_arima(series, (1, 0, 1), seasonal_order=(1, 0, 0, 12), exog=exog)
+print(sarimax.coef_table().round(3))
+```
+
+使用 `exog` 预测时必须提供它的未来值。如果这些值在预测时并不可知，"样本外"结果就是虚假的。
 
 - d 由单位根检验和经济含义决定，不能用 AIC 比较不同的 d，因为被解释变量不同。
 - 残差应当没有自相关。预测区间假设参数已知且误差正态，因此偏窄。

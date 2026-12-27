@@ -104,12 +104,32 @@ except SpecificationError as error:
 print(mundlak_test(data, formula, **ids))
 ```
 
+```python
+from fin_econometrics.panel import effects_f_test, hausman_test
+
+simple = "investment ~ tobin_q + cash_flow"
+fe = fixed_effects(data, simple, cov_type="conventional", **ids)
+re = random_effects(data, simple, cov_type="conventional", **ids)
+print(effects_f_test(fe))  # H0：所有企业效应相同，混合 OLS 即可
+try:
+    print(hausman_test(fe, re))
+except SpecificationError as error:
+    print(error)
+```
+
+此样本中统计量没有定义，因此函数给出原因而不是数字。
+
 - **Hausman 检验** (Hausman, 1978) 比较两组估计。它假设误差独立同方差；在有限样本中方差之差可能不是
   正定的，此时统计量没有定义，函数会报错而不是返回无意义的数。
 - **Mundlak 检验** (Mundlak, 1978) 把企业均值加入回归并检验其系数，允许聚类标准误，因此通常更合适。
 
 **检验不是选择模型的自动规则。** 未拒绝可能只是功效不足；拒绝也不说明固定效应没有其他偏误。
 选择应当首先基于经济学上的理由。
+
+## 组间估计与组内变换
+
+`between_ols` 用企业均值做横截面回归，反映长期差异，但保留了所有企业层面的混淆因素。`within_transform` 返回去除组
+均值后的数据，便于作图或自己验证固定效应估计。
 
 ## 常见错误
 

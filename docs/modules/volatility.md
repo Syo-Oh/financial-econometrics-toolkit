@@ -65,6 +65,17 @@ print(model.persistence, model.half_life, model.unconditional_volatility)
 **标准误**使用 Bollerslev–Wooldridge 稳健形式：即使新息不是正态分布，只要均值和方差方程正确，正态似然
 仍得到一致估计（拟极大似然）。
 
+## 杠杆效应
+
+`news_impact_curve` 给出今天的冲击如何影响明天的波动率 (Engle and Ng, 1993)。GARCH 的曲线左右对称；GJR 与 EGARCH 在负冲击
+一侧更陡：
+
+```python
+from fin_econometrics.volatility import news_impact_curve
+
+print(news_impact_curve(model, shocks=[-0.03, 0.0, 0.03]))
+```
+
 ## 诊断
 
 ```python
@@ -89,6 +100,8 @@ evaluation = evaluate_volatility_forecasts(forecasts, benchmark=specs[1].name)
 print(evaluation.drop(columns=["mse", "mae"]).round(4))
 print(model.forecast(5))
 ```
+
+`mincer_zarnowitz` 检验预测是否无偏（截距为 0、斜率为 1）；`volatility_loss` 返回逐期损失，可用于自己的检验。
 
 多期预测会逐渐回到无条件方差；持续性越高，回归越慢。
 
