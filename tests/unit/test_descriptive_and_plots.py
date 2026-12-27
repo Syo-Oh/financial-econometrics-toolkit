@@ -170,3 +170,15 @@ def test_plotting_into_an_existing_axis(returns):
     figure = viz.plot_histogram(returns)
     again = viz.plot_histogram(returns, ax=figure.axes[0])
     assert again is figure
+
+
+def test_plots_accept_periods_and_refuse_to_draw_nothing():
+    quarters = pd.period_range("2015Q1", periods=12, freq="Q")
+    figure = viz.plot_time_series(pd.Series(np.arange(12.0), quarters))
+    assert len(figure.axes[0].lines[0].get_xdata()) == 12
+    with pytest.raises(DataError, match="nothing to plot"):
+        viz.plot_rolling_volatility(pd.Series(np.arange(5.0)), 20)
+    with pytest.raises(DataError, match="constant"):
+        viz.plot_return_distribution(pd.Series([0.01] * 50, name="ret"))
+    with pytest.raises(DataError, match="finite variance"):
+        viz.plot_qq(pd.Series(np.arange(9.0)), distribution="t", shape=(2,))

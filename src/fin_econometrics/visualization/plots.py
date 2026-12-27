@@ -42,7 +42,21 @@ def _columns(data: pd.Series | pd.DataFrame) -> pd.DataFrame:
             f"{frame.shape[1]} series cannot be told apart in one figure; plot at most "
             f"{len(PALETTE)} or use several panels"
         )
+    if not frame.notna().any(axis=None):
+        raise DataError("there is nothing to plot: all values are missing")
+    if isinstance(frame.index, pd.PeriodIndex):
+        frame = frame.set_axis(frame.index.to_timestamp(), axis=0)
     return frame
+
+
+def _observed(values: pd.Series, minimum: int = 1) -> np.ndarray:
+    """Return the non-missing values, which must vary if a shape is to be shown."""
+    observed = values.dropna().to_numpy(dtype=float)
+    if len(observed) < minimum:
+        raise DataError(f"{values.name!r}: {len(observed)} values, at least {minimum} are needed")
+    if minimum > 1 and np.ptp(observed) == 0:
+        raise DataError(f"{values.name!r} is constant, so it has no distribution to show")
+    return observed
 
 
 def plot_time_series(
@@ -90,7 +104,7 @@ def plot_histogram(
     ax: Axes | None = None,
 ) -> AnyFigure:
     """Histogram; the default bin width follows Freedman and Diaconis."""
-    observed = values.dropna().to_numpy(dtype=float)
+    observed = _observed(values)
     with figure_axes(style, ax) as (figure, axes):
         axes.hist(observed, bins=bins, color=PALETTE[0], edgecolor="white", linewidth=0.8)
         axes.grid(axis="x", visible=False)
@@ -109,9 +123,7 @@ def plot_return_distribution(
     ax: Axes | None = None,
 ) -> AnyFigure:
     """Histogram of returns with fitted normal and Student-t densities."""
-    observed = returns.dropna().to_numpy(dtype=float)
-    if len(observed) < 8:
-        raise DataError("at least 8 returns are needed to fit a distribution")
+    observed = _observed(returns, minimum=8)
     grid = np.linspace(observed.min(), observed.max(), 400)
     degrees, location, scale = stats.t.fit(observed)
     with figure_axes(style, ax) as (figure, axes):
@@ -141,9 +153,11 @@ def plot_qq(
 
     Points above the line on the right and below it on the left mean fat tails.
     """
-    observed = values.dropna().to_numpy(dtype=float)
+    observed = _observed(values, minimum=3)
     standardized = np.sort((observed - observed.mean()) / observed.std(ddof=1))
     reference = getattr(stats, distribution)(*shape)
+    if not np.isfinite(reference.std()):
+        raise DataError(f"{distribution}{tuple(shape)} has no finite variance to standardise by")
     probabilities = (np.arange(1, len(observed) + 1) - 0.5) / len(observed)
     theoretical = reference.ppf(probabilities) / reference.std()
     with figure_axes(style, ax) as (figure, axes):
