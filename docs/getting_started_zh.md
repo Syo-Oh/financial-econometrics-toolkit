@@ -1,15 +1,19 @@
 # 快速上手
 
 本页说明如何安装、运行第一个分析、打开 Jupyter 以及运行测试。所有命令都在 PowerShell 中、
-在项目根目录 `D:\Projects\Financial Econometrics Toolkit` 下执行。
+在项目根目录下执行。
 
 ## 1. 安装
 
-前提：Python 3.11 或更新版本，以及 [uv](https://docs.astral.sh/uv/)。项目使用自己的虚拟环境
+前提：Git、Python 3.11 或更新版本，以及 [uv](https://docs.astral.sh/uv/)。项目使用自己的虚拟环境
 `.venv`，不会改动系统中的 Python。
 
 ```powershell
-cd "D:\Projects\Financial Econometrics Toolkit"
+git clone https://github.com/Syo-Oh/financial-econometrics-toolkit.git
+```
+
+```powershell
+cd financial-econometrics-toolkit
 ```
 
 ```powershell

@@ -24,10 +24,14 @@
 
 ## 安装
 
-需要 [uv](https://docs.astral.sh/uv/)。所有依赖安装在项目自己的 `.venv` 中。
+需要 Git 和 [uv](https://docs.astral.sh/uv/)。所有依赖安装在项目自己的 `.venv` 中。
 
 ```powershell
-cd "D:\Projects\Financial Econometrics Toolkit"
+git clone https://github.com/Syo-Oh/financial-econometrics-toolkit.git
+```
+
+```powershell
+cd financial-econometrics-toolkit
 ```
 
 ```powershell
@@ -85,4 +89,9 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ## 使用须知
 
 软件不能替代研究设计。显著的系数不说明因果关系；每种方法的识别假设都写在指南和文档字符串中，需要研究者
-自己论证。断点回归的可选依赖 rdrobust 与 rddensity 使用 GPL-3.0 许可。
+自己论证。
+
+## 许可
+
+本项目使用 [MIT 许可证](LICENSE)。断点回归的可选依赖 rdrobust 与 rddensity 使用 GPL-3.0 许可，不包含在本仓库中；
+如果要分发包含它们的软件，需要遵守 GPL。
