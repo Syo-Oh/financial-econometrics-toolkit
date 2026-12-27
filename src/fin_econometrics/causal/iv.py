@@ -19,8 +19,15 @@ from linearmodels.iv import IV2SLS, IVGMM
 from scipy import optimize, stats
 
 from fin_econometrics.causal.did import _named
-from fin_econometrics.regression.linear import RegressionResult, ols
-from fin_econometrics.utils.design import Design, MissingPolicy, as_list, build_design
+from fin_econometrics.regression.linear import RegressionResult, _fit
+from fin_econometrics.utils.design import (
+    Design,
+    MissingPolicy,
+    as_list,
+    build_design,
+    plain_dtypes,
+    require_columns,
+)
 from fin_econometrics.utils.exceptions import (
     EstimationWarning,
     IdentificationWarning,
@@ -53,11 +60,13 @@ class IVResult(EstimationResult):
 
     def _ols(self, data: pd.DataFrame, formula: str) -> RegressionResult:
         """Auxiliary regression on the same sample with the same kind of errors."""
-        cluster = self.spec["cluster"]
+        assert self.design is not None
         with warnings.catch_warnings():
             # The few-clusters warning was already given when the model was estimated.
             warnings.simplefilter("ignore", EstimationWarning)
-            return ols(data, formula, cov_type=self.spec["cov_type"], cluster=cluster)
+            return _auxiliary(
+                self.design, data, formula, self.spec["cov_type"], self.spec["cluster"]
+            )
 
     def _single_endogenous(self) -> str:
         if len(self.endogenous) != 1:
@@ -65,6 +74,17 @@ class IVResult(EstimationResult):
                 "this diagnostic is only available for one endogenous regressor"
             )
         return self.endogenous[0]
+
+
+def _auxiliary(
+    design: Design,
+    data: pd.DataFrame,
+    formula: str,
+    cov_type: IVCovariance = "conventional",
+    cluster: list[str] | None = None,
+) -> RegressionResult:
+    """OLS that can see the functions the user's formula refers to."""
+    return _fit(data, formula, None, cov_type, cluster, None, "raise", design.environment)
 
 
 def iv_2sls(
@@ -126,8 +146,10 @@ def iv_2sls(
     elif cov_type == "cluster":
         raise SpecificationError("cov_type='cluster' needs the cluster argument")
 
+    require_columns(data, [*x_names, *z_names])
+    numeric = plain_dtypes(data[[*x_names, *z_names]]).astype(float)
     design = build_design(
-        data,
+        data.assign(**{str(name): numeric[name] for name in numeric}),
         formula,
         also_required=[*x_names, *z_names, *clusters],
         missing=missing,
@@ -136,9 +158,10 @@ def iv_2sls(
     frame = design.data
     W = design.X.set_axis(frame.index, axis=0)
     y = design.y.set_axis(frame.index, axis=0)
-    X, Z = frame[x_names].astype(float), frame[z_names].astype(float)
+    X, Z = frame[x_names], frame[z_names]
     # Checks collinearity of the instruments with the controls and with each other.
-    ols(frame, f"{_named([x_names[0]])} ~ {formula.split('~', 1)[1]} + {_named(z_names)}")
+    controls = formula.split("~", 1)[1]
+    _auxiliary(design, frame, f"{_named([x_names[0]])} ~ {controls} + {_named(z_names)}")
 
     name = {"conventional": "unadjusted", "HC1": "robust", "cluster": "clustered"}[cov_type]
     options: dict[str, Any] = {}
@@ -182,13 +205,13 @@ def iv_2sls(
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", EstimationWarning)
-        cluster_argument = clusters or None
         first_stage = {
-            x: ols(
+            x: _auxiliary(
+                design,
                 frame,
                 f"{_named([x])} ~ {result.exogenous_formula} + {_named(z_names)}",
-                cov_type=cov_type,
-                cluster=cluster_argument,
+                cov_type,
+                clusters or None,
             )
             for x in x_names
         }
@@ -218,7 +241,7 @@ def _cluster_codes(frame: pd.DataFrame, clusters: list[str]) -> pd.DataFrame:
 
 def _instrument_names(result: IVResult) -> list[str]:
     """Names of the instruments as they appear in the auxiliary regressions."""
-    return [name if name.isidentifier() else f"Q({name!r})" for name in result.instruments]
+    return [_named([name]) for name in result.instruments]
 
 
 def _instrument_cross_product(result: IVResult) -> np.ndarray:
@@ -236,12 +259,17 @@ def first_stage_summary(result: IVResult) -> pd.DataFrame:
     With several endogenous regressors every partial F can be large although the model is
     not identified, for example when one instrument drives all of them.
     """
+    assert result.design is not None
     names = _instrument_names(result)
     rows = {}
     for x, stage in result.first_stage.items():
         test = wald_test(stage, names, use_f=True)
         restricted = (
-            ols(result._estimation_data, f"{_named([x])} ~ {result.exogenous_formula}")
+            _auxiliary(
+                result.design,
+                result._estimation_data,
+                f"{_named([x])} ~ {result.exogenous_formula}",
+            )
             if result.exogenous_formula != "0"
             else None
         )
@@ -384,6 +412,10 @@ def anderson_rubin(
         V = c * c * V0 + c * s * linear + s * s * square
         return float(g @ np.linalg.solve(V, g)) / len(names) - threshold
 
+    # Units of the instruments cancel in the statistic but could make V look singular.
+    unit = np.sqrt(np.diag(V0))
+    g0, g1 = g0 / unit, g1 / unit
+    V0, linear, square = (V / np.outer(unit, unit) for V in (V0, linear, square))
     grid = np.linspace(-np.pi / 2, np.pi / 2, 4001)
     values = np.array([excess(angle) for angle in grid])
     inside = values <= 0

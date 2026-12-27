@@ -236,7 +236,9 @@ def abnormal_returns(
     returns
         Simple returns, dates x firms, with one row per trading day.
     events
-        Columns ``firm`` and ``date``. A firm may appear several times.
+        Columns ``firm`` and ``date``. A firm may appear several times. Results keep the
+        index of this frame, so CARs can be joined to other columns of it. The time of
+        day is ignored: date announcements made after the close to the next day yourself.
     model
         ``"market"``: :math:`R_i=\alpha_i+\beta_i R_m+\varepsilon_i`.
         ``"market_adjusted"``: :math:`AR = R_i - R_m`. ``"mean"``: the firm's average
@@ -260,7 +262,8 @@ def abnormal_returns(
     Warns
     -----
     DataHandlingWarning
-        If events are excluded or moved. ``excluded`` lists the reasons.
+        If events are excluded or moved, or if times of day are ignored. ``excluded``
+        lists the reasons.
     """
     require_columns(events, ["firm", "date"])
     if not isinstance(returns.index, pd.DatetimeIndex) or not returns.index.is_unique:
@@ -272,6 +275,13 @@ def abnormal_returns(
     if estimation_window[1] >= event_window[0]:
         raise SpecificationError("the estimation window must end before the event window begins")
 
+    flags = np.isinf(returns.to_numpy(dtype=float)).any(axis=0)
+    infinite = [firm for firm, flag in zip(returns.columns, flags, strict=True) if flag]
+    if infinite:
+        raise DataError(
+            f"infinite returns for {infinite[:5]}; a common cause is a price of zero. Decide "
+            "explicitly how to treat them"
+        )
     regressors = _regressors(returns.index, model, market, factors, risk_free)
     adjusted = returns.astype(float)
     if risk_free is not None and model != "market_adjusted":
@@ -279,8 +289,19 @@ def abnormal_returns(
     matrix = adjusted.to_numpy()
     X_all = regressors.to_numpy()
     column_of = {firm: j for j, firm in enumerate(returns.columns)}
-    dates = pd.DatetimeIndex(pd.to_datetime(events["date"]))
-    rows = returns.index.searchsorted(dates).tolist()
+    timestamps = pd.DatetimeIndex(pd.to_datetime(events["date"]))
+    if (timestamps.tz is None) != (returns.index.tz is None):
+        raise DataError(
+            "either returns or events have a time zone and the other has not; remove it with "
+            "tz_localize(None)"
+        )
+    if timestamps.tz is not None:
+        timestamps = timestamps.tz_convert(returns.index.tz)
+    dates = timestamps.normalize()
+    days = returns.index.normalize()
+    if not days.is_unique:
+        raise DataError("returns must have one row per day")
+    rows = days.searchsorted(dates).tolist()
     relative_event = np.arange(event_window[0], event_window[1] + 1)
     relative_estimation = np.arange(estimation_window[0], estimation_window[1] + 1)
     k = X_all.shape[1]
@@ -289,13 +310,13 @@ def abnormal_returns(
 
     used, excluded, abnormal, covariances, residual_rows, parameters = [], [], [], [], [], []
     n_moved = 0
-    for position, (firm, date, row) in enumerate(zip(events["firm"], dates, rows, strict=True)):
+    for label, firm, date, row in zip(events.index, events["firm"], dates, rows, strict=True):
         reason = None
         if pd.isna(date):
             reason = "missing event date"
         elif firm not in column_of:
             reason = "no returns for this firm"
-        elif row >= len(returns.index) or (returns.index[row] - date).days > max_shift:
+        elif row >= len(returns.index) or (days[row] - date).days > max_shift:
             reason = f"no trading day within {max_shift} days"
         elif row + estimation_window[0] < 0 or row + event_window[1] >= len(returns.index):
             reason = "windows extend beyond the sample"
@@ -310,10 +331,10 @@ def abnormal_returns(
             elif observed.sum() < min_estimation_obs:
                 reason = f"fewer than {min_estimation_obs} estimation returns"
         if reason is not None:
-            excluded.append({"firm": firm, "date": date, "reason": reason})
+            excluded.append({"event": label, "firm": firm, "date": date, "reason": reason})
             continue
 
-        n_moved += int(returns.index[row] != date)
+        n_moved += int(days[row] != date)
         residuals = np.full(len(relative_estimation), np.nan)
         if k:
             X = X_estimation[observed]
@@ -332,17 +353,20 @@ def abnormal_returns(
             s2 = np.nanmean(residuals**2)
             covariance = s2 * np.eye(len(ar))
         if s2 <= 0:
-            excluded.append({"firm": firm, "date": date, "reason": "returns do not vary"})
+            reason = "returns do not vary"
+            excluded.append({"event": label, "firm": firm, "date": date, "reason": reason})
             continue
         used.append(
-            {"event": position, "firm": firm, "date": date, "day0": returns.index[row], "row": row}
+            {"event": label, "firm": firm, "date": date, "day0": returns.index[row], "row": row}
         )
         abnormal.append(ar)
         covariances.append(covariance)
         residual_rows.append(residuals)
         parameters.append([*coefficients, np.sqrt(s2), int(observed.sum())])
 
-    excluded_frame = pd.DataFrame(excluded, columns=["firm", "date", "reason"])
+    excluded_frame = pd.DataFrame(excluded, columns=["event", "firm", "date", "reason"]).set_index(
+        "event"
+    )
     if not used:
         raise DataError(f"no usable events: {excluded_frame['reason'].value_counts().to_dict()}")
     notes = []
@@ -351,6 +375,11 @@ def abnormal_returns(
         notes.append(f"{len(excluded)} of {len(events)} events excluded: {counts}")
     if n_moved:
         notes.append(f"{n_moved} events on non-trading days moved to the next trading day")
+    if (timestamps != dates).any():
+        notes.append(
+            "the time of day of events is ignored; announcements after the close belong to the "
+            "next day"
+        )
     for note in notes:
         warnings.warn(note, DataHandlingWarning, stacklevel=2)
 
@@ -386,6 +415,8 @@ def abnormal_returns(
 
 def _aligned(series: pd.Series, index: pd.DatetimeIndex, name: str) -> pd.Series:
     aligned = series.reindex(index).astype(float)
+    if np.isinf(aligned.to_numpy()).any():
+        raise DataError(f"{name} contains infinite values")
     if aligned.isna().any():
         raise DataError(f"{name} is missing on {int(aligned.isna().sum())} return dates")
     return aligned

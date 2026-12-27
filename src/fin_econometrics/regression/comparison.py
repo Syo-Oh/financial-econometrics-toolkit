@@ -24,9 +24,10 @@ def compare_models(
     variable and the same observations, so differing samples are an error here.
     """
     named = _named(models)
-    if len({(model.dependent, model.nobs) for model in named.values()}) > 1:
+    samples = {(model.dependent, model.nobs, model.sample.fingerprint) for model in named.values()}
+    if len(samples) > 1:
         raise SpecificationError(
-            "the models differ in dependent variable or number of observations, so their "
+            "the models differ in the dependent variable or the observations used, so their "
             "information criteria are not comparable. Estimate them on a common sample."
         )
     rows = {
@@ -101,6 +102,17 @@ def _check_nested(restricted: EstimationResult, unrestricted: EstimationResult) 
     """Verify nesting as far as the models allow and return the number of restrictions."""
     if restricted.dependent != unrestricted.dependent or restricted.nobs != unrestricted.nobs:
         raise SpecificationError("both models must use the same dependent variable and sample")
+    if restricted.sample.fingerprint != unrestricted.sample.fingerprint:
+        raise SpecificationError("the models use different observations of the same sample size")
+    effects = [
+        tuple(bool(model.spec.get(name)) for name in ("entity_effects", "time_effects"))
+        for model in (restricted, unrestricted)
+    ]
+    if effects[0] != effects[1]:
+        raise SpecificationError(
+            "the models absorb different fixed effects, which this test would not count as "
+            "parameters; see panel.effects_f_test"
+        )
     df = len(unrestricted.params) - len(restricted.params)
     if df <= 0:
         raise SpecificationError("the unrestricted model must have more parameters")

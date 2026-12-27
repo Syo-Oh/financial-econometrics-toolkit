@@ -9,7 +9,7 @@ needs in one place and keep the object produced by the underlying library in
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -38,6 +38,14 @@ class SampleInfo:
     n_input: int
     n_used: int
     reasons: Mapping[str, int] = field(default_factory=dict)
+    # Identifies the outcome values used, so that comparisons can insist on one sample.
+    fingerprint: str = field(default="", repr=False, compare=False)
+
+    def without(self, n_rows: int, reason: str) -> SampleInfo:
+        """Return the record with ``n_rows`` further input rows that were not used."""
+        return replace(
+            self, n_input=self.n_input + n_rows, reasons={**self.reasons, reason: n_rows}
+        )
 
     @property
     def n_dropped(self) -> int:
@@ -169,7 +177,9 @@ class EstimationResult:
     @property
     def std_errors(self) -> pd.Series:
         """Standard errors, the square root of the diagonal of ``cov``."""
-        return pd.Series(np.sqrt(np.diag(self.cov)), index=self.params.index, name="std_error")
+        variance = pd.Series(np.diag(self.cov), index=self.params.index, name="std_error")
+        # Two-way clustering can give a negative variance, for which no error exists.
+        return np.sqrt(variance.where(variance >= 0))
 
     @property
     def statistics(self) -> pd.Series:
@@ -270,11 +280,19 @@ def wald_test(
         label = ", ".join(f"{name} = {value:g}" for name, value in targets.items())
 
     n_restrictions = matrix.shape[0]
-    if np.linalg.matrix_rank(matrix) < n_restrictions:
+    size = np.linalg.norm(matrix, axis=1)
+    if (size == 0).any() or np.linalg.matrix_rank(matrix / size[:, None]) < n_restrictions:
         raise SpecificationError(f"the restrictions are redundant: {label}")
     gap = matrix @ result.params.to_numpy() - constants
     middle = matrix @ result.cov.to_numpy() @ matrix.T
-    if np.linalg.matrix_rank(middle) < n_restrictions:
+    # Work with correlations: variables in very different units are not a singularity.
+    deviation = np.sqrt(np.diag(middle).clip(min=0))
+    singular = not np.isfinite(middle).all() or (deviation == 0).any()
+    if not singular:
+        middle = middle / np.outer(deviation, deviation)
+        gap = gap / deviation
+        singular = bool(np.linalg.matrix_rank(middle, hermitian=True) < n_restrictions)
+    if singular:
         raise SpecificationError(
             "the covariance matrix of the restrictions is singular. With clustered "
             "errors this happens when restrictions outnumber clusters minus one."

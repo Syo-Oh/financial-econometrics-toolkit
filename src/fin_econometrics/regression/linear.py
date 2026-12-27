@@ -10,9 +10,15 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-from patsy import NAAction, build_design_matrices
+from patsy import EvalEnvironment, NAAction, build_design_matrices
 
-from fin_econometrics.utils.design import Design, MissingPolicy, as_list, build_design
+from fin_econometrics.utils.design import (
+    Design,
+    MissingPolicy,
+    as_list,
+    build_design,
+    plain_dtypes,
+)
 from fin_econometrics.utils.exceptions import EstimationWarning, SpecificationError
 from fin_econometrics.utils.results import EstimationResult, wald_test
 
@@ -39,11 +45,12 @@ class RegressionResult(EstimationResult):
         """
         (X,) = build_design_matrices(
             [self.design_info],
-            data.reset_index(drop=True),
-            NA_action=NAAction(NA_types=[]),
+            plain_dtypes(data).reset_index(drop=True),
+            NA_action=NAAction(on_NA="drop", NA_types=["None", "NaN"]),
             return_type="dataframe",
         )
-        values = X.to_numpy(dtype=float) @ self.params.to_numpy()
+        values = np.full(len(data), np.nan)
+        values[X.index.to_numpy()] = X.to_numpy(dtype=float) @ self.params.to_numpy()
         return pd.Series(values, index=data.index, name=f"{self.dependent} (predicted)")
 
 
@@ -129,6 +136,7 @@ def _fit(
     cluster: str | Sequence[str] | None,
     hac_lags: int | None,
     missing: MissingPolicy,
+    environment: EvalEnvironment | None = None,
 ) -> RegressionResult:
     clusters = as_list(cluster)
     if clusters:
@@ -144,6 +152,7 @@ def _fit(
         also_required=[*clusters, *as_list(weights)],
         missing=missing,
         caller_depth=3,
+        environment=environment,
     )
     notes: list[str] = []
     options, description = _covariance(design, cov_type, clusters, hac_lags, notes)
@@ -160,11 +169,14 @@ def _fit(
         notes.append("the regressors fit the dependent variable perfectly; inference is void")
         warnings.warn(notes[-1], EstimationWarning, stacklevel=3)
 
+    covariance = native.cov_params()
+    warn_negative_variances(covariance, notes, stacklevel=4)
+
     result = RegressionResult(
         estimator="OLS" if weights is None else "WLS",
         dependent=formula.split("~")[0].strip(),
         params=native.params.rename("coef"),
-        cov=native.cov_params(),
+        cov=covariance,
         nobs=int(native.nobs),
         cov_description=description,
         df_inference=float(getattr(native, "df_resid_inference", None) or native.df_resid),
@@ -192,6 +204,17 @@ def _fit(
         design_info=design.design_info,
     )
     return _with_model_f_test(result)
+
+
+def warn_negative_variances(covariance: pd.DataFrame, notes: list[str], stacklevel: int) -> None:
+    """Announce standard errors that do not exist, which two-way clustering can produce."""
+    negative = covariance.index[np.diag(covariance) < 0].tolist()
+    if negative:
+        notes.append(
+            f"the estimated covariance is not positive semi-definite: no standard errors for "
+            f"{negative}. This happens with few clusters in two dimensions; cluster by one"
+        )
+        warnings.warn(notes[-1], EstimationWarning, stacklevel=stacklevel)
 
 
 def _covariance(
@@ -247,7 +270,9 @@ def _with_model_f_test(result: RegressionResult) -> RegressionResult:
     try:
         test = wald_test(result, slopes, use_f=True)
     except SpecificationError:
-        note = "the joint F test is not available: too few clusters for the number of slopes"
+        note = "the joint F test is not available: the covariance of the slopes is singular"
+        if result.spec["cluster"]:
+            note += ", as happens with fewer clusters than slopes"
         return replace(result, notes=(*result.notes, note))
     stats = {**result.fit_stats, "f": test.statistic, "f_pvalue": test.pvalue}
     return replace(result, fit_stats=stats)

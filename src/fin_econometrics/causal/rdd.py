@@ -129,7 +129,8 @@ def rdd(
         ``"drop"`` (with a warning) or ``"raise"``.
     """
     extra = as_list(controls)
-    columns = [outcome, running, *as_list(treatment), *extra, *as_list(cluster)]
+    # Discrete scores are often clustered by the score itself, so names may repeat.
+    columns = [*dict.fromkeys([outcome, running, *as_list(treatment), *extra, *as_list(cluster)])]
     require_columns(data, columns)
     frame = _complete(data, columns, missing, stacklevel=3)
     if bias_bandwidth is not None and bandwidth is None:
@@ -202,6 +203,13 @@ def _complete(
     return frame[~incomplete]
 
 
+def _with_score(data: pd.DataFrame, running: str, missing: MissingPolicy) -> pd.DataFrame:
+    """Rows with an observed score, reported before a selection on the score hides them."""
+    require_columns(data, [running])
+    _complete(data, [running], missing, stacklevel=4)
+    return data[data[running].notna()]
+
+
 def rdd_bandwidth_sensitivity(
     data: pd.DataFrame,
     outcome: str,
@@ -245,6 +253,7 @@ def rdd_placebo_cutoffs(
     """
     if options.pop("treatment", None) is not None:
         raise SpecificationError("placebo cutoffs test the reduced form; omit treatment")
+    data = _with_score(data, running, options.get("missing", "drop"))
     rows = {}
     for placebo in cutoffs:
         if placebo == cutoff:
@@ -267,6 +276,7 @@ def rdd_donut(
 
     If a few units manipulated their score to cross the cutoff, they sit right next to it.
     """
+    data = _with_score(data, running, options.get("missing", "drop"))
     rows = {}
     for radius in radii:
         keep = (data[running] - cutoff).abs() >= radius

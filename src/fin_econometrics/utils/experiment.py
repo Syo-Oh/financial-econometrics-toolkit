@@ -53,6 +53,13 @@ def _git_state() -> dict[str, Any]:
         return {}
 
 
+def _to_json(value: Any) -> Any:
+    """Keep numbers from NumPy as numbers; anything else unknown to JSON becomes text."""
+    if isinstance(value, np.generic):
+        return value.item()
+    return value.tolist() if isinstance(value, np.ndarray) else str(value)
+
+
 @dataclass(frozen=True)
 class ExperimentRecord:
     """Seed, settings and software environment of one experiment."""
@@ -75,7 +82,8 @@ class ExperimentRecord:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
-            json.dumps(asdict(self), indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+            json.dumps(asdict(self), indent=2, ensure_ascii=False, default=_to_json),
+            encoding="utf-8",
         )
         return target
 

@@ -8,6 +8,7 @@ requires no anticipation of treatment and no spillovers to the controls.
 
 from __future__ import annotations
 
+import keyword
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -21,6 +22,7 @@ from fin_econometrics.regression.linear import RegressionResult, ols
 from fin_econometrics.utils.design import as_list, require_columns
 from fin_econometrics.utils.exceptions import (
     DataError,
+    DataHandlingWarning,
     IdentificationWarning,
     SpecificationError,
 )
@@ -56,18 +58,29 @@ def _check_binary(data: pd.DataFrame, column: str) -> None:
 
 
 def _named(formula_parts: Sequence[str]) -> str:
-    """Join column names into a formula, quoting names that are not identifiers."""
-    return " + ".join(name if name.isidentifier() else f"Q({name!r})" for name in formula_parts)
+    """Join column names into a formula, quoting names that Python cannot parse."""
+    return " + ".join(
+        name if name.isidentifier() and not keyword.iskeyword(name) else f"Q({name!r})"
+        for name in formula_parts
+    )
 
 
-def first_treatment_period(
-    data: pd.DataFrame, treatment: str, *, entity: str, time: str
-) -> pd.Series:
-    """First treated period of each row's entity, with 0 for never-treated entities.
+def _require_counter(data: pd.DataFrame, time: str) -> None:
+    """Refuse periods that cannot be told apart from the code 0 for "never treated"."""
+    if not pd.api.types.is_numeric_dtype(data[time]):
+        raise DataError(
+            f"{time!r} must be an integer period, because 0 marks never-treated units; convert "
+            "dates first, for example with data[time].dt.year"
+        )
+    if data[time].min() <= 0:
+        raise DataError(
+            f"{time!r} must be positive, because 0 marks never-treated units; add a constant to "
+            "all periods"
+        )
 
-    Raises an error if a unit leaves treatment, because the estimators in this module
-    assume that treatment is absorbing.
-    """
+
+def _treatment_start(data: pd.DataFrame, treatment: str, entity: str, time: str) -> pd.Series:
+    """First treated period of each row's entity; missing for never-treated entities."""
     require_columns(data, [treatment, entity, time])
     _check_binary(data, treatment)
     if data[[treatment, entity, time]].isna().any(axis=None):
@@ -79,22 +92,46 @@ def first_treatment_period(
             "reversible treatments need other methods (de Chaisemartin and D'Haultfoeuille, 2020)"
         )
     start = data[data[treatment] == 1].groupby(entity)[time].min()
-    return data[entity].map(start).fillna(0).astype(data[time].dtype).rename("first_treated")
+    return data[entity].map(start).rename("first_treated")
+
+
+def first_treatment_period(
+    data: pd.DataFrame, treatment: str, *, entity: str, time: str
+) -> pd.Series:
+    """First treated period of each row's entity, with 0 for never-treated entities.
+
+    Because 0 is reserved, periods must be positive integers such as years. Raises an
+    error if a unit leaves treatment, because the estimators in this module assume that
+    treatment is absorbing. A unit treated in every period gets the first sample period,
+    although its treatment may have begun earlier.
+    """
+    start = _treatment_start(data, treatment, entity, time)
+    _require_counter(data, time)
+    return start.fillna(0).astype(data[time].dtype)
 
 
 def describe_treatment(
     data: pd.DataFrame, first_treated: str, *, entity: str, time: str
 ) -> TreatmentDesign:
-    """Count cohorts, never-treated and always-treated units."""
+    """Count cohorts, never-treated and always-treated units.
+
+    Units first treated after the last period of the sample count as never treated.
+    """
     require_columns(data, [first_treated, entity, time])
+    _require_counter(data, time)
     if data[first_treated].isna().any():
         raise DataError(f"{first_treated!r} has missing values; code never-treated units as 0")
     by_unit = data.groupby(entity)[first_treated]
     if (by_unit.min() != by_unit.max()).any():
         raise DataError(f"{first_treated!r} must be constant within {entity!r}")
     start = by_unit.first()
-    earliest, latest = data[time].min(), data[time].max()
-    never = (start == 0) | (start > latest)
+    return _design(start.where(start != 0), data[time])
+
+
+def _design(start: pd.Series, periods: pd.Series) -> TreatmentDesign:
+    """Classify units by their first treated period, which is missing if there is none."""
+    earliest, latest = periods.min(), periods.max()
+    never = start.isna() | (start > latest)
     always = ~never & (start <= earliest)
     cohorts = start[~never & ~always].value_counts().sort_index().rename("units")
     return TreatmentDesign(cohorts, int(never.sum()), int(always.sum()))
@@ -140,7 +177,9 @@ def did_two_by_two(
     _check_binary(data, post)
     if len(data.groupby([group, post]).size()) < 4:
         raise DataError("all four combinations of group and post must be observed")
-    frame = data.assign(did=data[group] * data[post])
+    # As numbers, booleans keep their names; as booleans they would become categories.
+    frame = data.assign(**{name: data[name].astype(float) for name in (group, post)})
+    frame["did"] = frame[group] * frame[post]
     formula = f"{_named([outcome])} ~ {_named([group, post, 'did', *extra])}"
     result = ols(frame, formula, cov_type="cluster" if cluster else "HC1", cluster=cluster)
     note = "causal interpretation requires parallel trends, no anticipation and no spillovers"
@@ -165,7 +204,8 @@ def twfe_did(
     change with time since adoption those comparisons are biased, and :math:`\hat\delta`
     can even have the wrong sign. The function then issues an
     :class:`IdentificationWarning`; see :func:`bacon_decomposition` for a diagnosis and
-    :func:`callaway_santanna` for a robust estimator.
+    :func:`callaway_santanna` for a robust estimator. Units treated in every period are
+    controls of the same kind and trigger the same warning.
 
     Parameters
     ----------
@@ -176,12 +216,10 @@ def twfe_did(
     """
     extra = as_list(controls)
     require_columns(data, [outcome, treatment, entity, time, *extra])
-    start = first_treatment_period(data, treatment, entity=entity, time=time)
-    design = describe_treatment(
-        data.assign(first_treated_=start), "first_treated_", entity=entity, time=time
-    )
+    start = _treatment_start(data, treatment, entity, time)
+    design = _design(start.groupby(data[entity]).first(), data[time])
     result = fixed_effects(
-        data,
+        data.assign(**{treatment: data[treatment].astype(float)}),
         f"{_named([outcome])} ~ {_named([treatment, *extra])}",
         entity=entity,
         time=time,
@@ -192,6 +230,12 @@ def twfe_did(
     if design.staggered:
         notes.append(_STAGGERED_NOTE)
         warnings.warn(_STAGGERED_NOTE, IdentificationWarning, stacklevel=2)
+    if design.n_always_treated:
+        notes.append(
+            f"{design.n_always_treated} units are treated in every period and serve as controls: "
+            "the estimate is biased if their effects still change. Consider excluding them"
+        )
+        warnings.warn(notes[-1], IdentificationWarning, stacklevel=2)
     return replace(result, estimator="TWFE DID", notes=tuple(notes))
 
 
@@ -292,6 +336,8 @@ def event_study(
     two-way effects, so at least one such unit is required here. With several cohorts and
     heterogeneous effects each coefficient is contaminated by effects from other periods
     (Sun and Abraham, 2021), and even the leads stop being a valid pre-trend test.
+    Units treated from the first period on have no reference period and are excluded, with
+    a :class:`DataHandlingWarning`.
     """
     extra = as_list(controls)
     require_columns(data, [outcome, first_treated, entity, time, *extra])
@@ -309,10 +355,21 @@ def event_study(
     if len(design.cohorts) == 0:
         raise SpecificationError("no unit switches into treatment during the sample")
 
+    always = (data[first_treated] != 0) & (data[first_treated] <= data[time].min())
+    exclusion = f"{design.n_always_treated} always-treated units"
+    if always.any():
+        warnings.warn(
+            f"excluded {exclusion} ({int(always.sum())} rows): they have no period before "
+            "treatment",
+            DataHandlingWarning,
+            stacklevel=2,
+        )
+        data = data[~always]
     treated = (data[first_treated] > 0) & (data[first_treated] <= data[time].max())
     relative = data[time] - data[first_treated]
     clipped = relative.clip(first, last)
-    available = sorted(int(t) for t in clipped[treated].unique())
+    complete = data[[outcome, *extra, *as_list(cluster)]].notna().all(axis=1)
+    available = sorted(int(t) for t in clipped[treated & complete].unique())
     if reference not in available:
         raise SpecificationError(f"the reference period {reference} is never observed")
     used = [t for t in available if t != reference]
@@ -339,12 +396,15 @@ def event_study(
         )
         notes.append(note)
         warnings.warn(note, IdentificationWarning, stacklevel=2)
-    regression = replace(regression, estimator="Event study", notes=tuple(notes))
+    sample = regression.sample
+    if always.any():
+        sample = sample.without(int(always.sum()), exclusion)
+    regression = replace(regression, estimator="Event study", notes=tuple(notes), sample=sample)
 
     table = regression.coef_table().loc[[_event_name(t) for t in used]]
     table.index = pd.Index(used, name="event_time")
     table.loc[reference] = [0.0, 0.0, np.nan, np.nan, 0.0, 0.0]
-    table["n_treated"] = [int((treated & (clipped == t)).sum()) for t in table.index]
+    table["n_treated"] = [int((treated & complete & (clipped == t)).sum()) for t in table.index]
     return EventStudyResult(
         table.sort_index(), reference, regression, (first, last) if any(outside) else None
     )
@@ -369,6 +429,7 @@ def placebo_timing_test(
     if shift < 1:
         raise SpecificationError("shift must be at least 1")
     require_columns(data, [outcome, first_treated, entity, time])
+    describe_treatment(data, first_treated, entity=entity, time=time)
     start = data[first_treated]
     before = data[(start == 0) | (data[time] < start)].copy()
     before["placebo"] = (
@@ -386,7 +447,8 @@ def placebo_timing_test(
             before, outcome, "placebo", entity=entity, time=time, controls=controls, cluster=cluster
         )
     notes = tuple(note for note in result.notes if note != _STAGGERED_NOTE)
-    return replace(result, estimator="Placebo DID", notes=notes)
+    sample = result.sample.without(len(data) - len(before), "observations after treatment")
+    return replace(result, estimator="Placebo DID", notes=notes, sample=sample)
 
 
 @dataclass(frozen=True)
@@ -420,8 +482,10 @@ def permutation_test(
     """
     extra = as_list(controls)
     require_columns(data, [outcome, treatment, entity, time, *extra])
-    first_treatment_period(data, treatment, entity=entity, time=time)
+    _treatment_start(data, treatment, entity, time)
     frame = data[[entity, time, outcome, treatment, *extra]].sort_values([entity, time])
+    if frame.duplicated([entity, time]).any():
+        raise DataError(f"repeated ({entity}, {time}) pairs")
     n_units, n_periods = frame[entity].nunique(), frame[time].nunique()
     if len(frame) != n_units * n_periods or frame.isna().any(axis=None):
         raise DataError("the permutation test needs a balanced panel without missing values")

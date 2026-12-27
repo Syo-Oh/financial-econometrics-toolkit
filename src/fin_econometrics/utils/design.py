@@ -6,6 +6,7 @@ collinearity are treated the same way everywhere and are always reported.
 
 from __future__ import annotations
 
+import hashlib
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -39,6 +40,57 @@ class Design:
     sample: SampleInfo
     formula: str
     design_info: Any
+    environment: Any = None
+
+
+def _plain_column(column: pd.Series) -> pd.Series:
+    """Convert nullable, Arrow and number-holding object columns to NumPy types."""
+    dtype = column.dtype
+    if isinstance(dtype, np.dtype):
+        if dtype.kind == "O" and pd.api.types.infer_dtype(column, skipna=True) in (
+            "integer", "floating", "mixed-integer-float", "decimal",
+        ):  # fmt: skip
+            return column.astype(float)
+        return column
+    if pd.api.types.is_bool_dtype(dtype):
+        if column.notna().all():
+            return column.astype(bool)
+        return column.astype(object).where(column.notna(), None)
+    if pd.api.types.is_numeric_dtype(dtype):
+        integers = pd.api.types.is_integer_dtype(dtype) and column.notna().all()
+        values = column.to_numpy(dtype="int64" if integers else "float64", na_value=np.nan)
+        return pd.Series(values, column.index, name=column.name)
+    if isinstance(dtype, pd.StringDtype):
+        return column.astype(object).where(column.notna(), None)
+    return column
+
+
+def plain_dtypes(data: pd.DataFrame) -> pd.DataFrame:
+    """Return ``data`` with column types that the formula parser understands.
+
+    Nullable columns, as produced by ``convert_dtypes`` or Arrow, become NumPy columns with
+    ``NaN``. Object columns that hold only numbers become numeric instead of being read as
+    categories.
+    """
+    if not data.columns.is_unique:
+        repeated = data.columns[data.columns.duplicated()].unique().tolist()
+        raise DataError(f"repeated column names: {repeated}")
+    changed = {}
+    for name in data.columns:
+        plain = _plain_column(data[name])
+        if plain.dtype != data[name].dtype:
+            changed[name] = plain
+    if not changed:
+        return data
+    result = data.copy(deep=False)
+    for name, column in changed.items():
+        result[name] = column
+    return result
+
+
+def sample_fingerprint(outcome: pd.Series) -> str:
+    """Hash of the outcome values, regardless of their order."""
+    return hashlib.sha1(np.sort(outcome.to_numpy(dtype=float)).tobytes()).hexdigest()
 
 
 def as_list(value: str | Sequence[str] | None) -> list[str]:
@@ -90,6 +142,7 @@ def build_design(
     drop_intercept: bool = False,
     check_rank: bool = True,
     caller_depth: int = 1,
+    environment: EvalEnvironment | None = None,
 ) -> Design:
     """Evaluate ``formula`` on ``data`` and report how the sample was formed.
 
@@ -112,12 +165,16 @@ def build_design(
     caller_depth
         Stack frames between this function and the user's code, so that functions the
         user defined can appear in the formula. ``np`` is always available.
+    environment
+        Names available to the formula, taken from an earlier design. Replaces the lookup
+        by ``caller_depth``.
     """
     require_columns(data, list(also_required))
     if "~" not in formula:
         raise SpecificationError(f"the formula needs a left-hand side: {formula!r}")
-    environment = EvalEnvironment.capture(caller_depth).with_outer_namespace({"np": np})
-    positional = data.reset_index(drop=True)
+    if environment is None:
+        environment = EvalEnvironment.capture(caller_depth).with_outer_namespace({"np": np})
+    positional = plain_dtypes(data).reset_index(drop=True)
     try:
         y_frame, X = dmatrices(
             formula,
@@ -182,14 +239,19 @@ def build_design(
         y=y_frame.iloc[:, 0].astype(float),
         X=X.astype(float),
         data=data.iloc[keep.to_numpy()],
-        sample=SampleInfo(len(positional), len(X), reasons),
+        sample=SampleInfo(len(positional), len(X), reasons, sample_fingerprint(y_frame.iloc[:, 0])),
         formula=formula,
         design_info=design_info,
+        environment=environment,
     )
 
 
 def as_series(values: Any, name: str = "series", *, allow_missing: bool = False) -> pd.Series:
     """Validate one-dimensional numeric input and return it as a float Series."""
+    if np.ndim(values) > 1:
+        if np.shape(values)[1] != 1:
+            raise DataError(f"{name} must have one column, got {np.shape(values)[1]}")
+        values = values.iloc[:, 0] if isinstance(values, pd.DataFrame) else np.ravel(values)
     series = values if isinstance(values, pd.Series) else pd.Series(np.asarray(values).ravel())
     if not pd.api.types.is_numeric_dtype(series):
         raise DataError(f"{name} must be numeric, got dtype {series.dtype}")

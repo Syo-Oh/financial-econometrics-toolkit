@@ -117,7 +117,8 @@ $$ATT(g,t)=E[Y_t-Y_{g-1}\mid G=g]-E[Y_t-Y_{g-1}\mid \text{尚未处理}],$$
 | Sun–Abraham、插补法 (Borusyak, Jaravel and Spiess, 2024) | 计划中 | 分批处理的替代方法 |
 | 可逆处理 (de Chaisemartin and D'Haultfoeuille, 2020) | 未实现 | 函数会拒绝可逆处理的数据 |
 
-数据只有 0/1 处理变量时，先求首次处理时间，并检查各批次的规模。处理后又退出的数据会报错：
+数据只有 0/1 处理变量时，先求首次处理时间，并检查各批次的规模。处理后又退出的数据会报错。0 表示从未受到处理，
+因此时期必须是正整数（例如年份）；日期需要先转换：
 
 ```python
 from fin_econometrics.causal import describe_treatment, first_treatment_period
@@ -125,6 +126,10 @@ from fin_econometrics.causal import describe_treatment, first_treatment_period
 staggered["first"] = first_treatment_period(staggered, "treated", **ids)
 print(describe_treatment(staggered, "first", **ids))
 ```
+
+**样本开始前已受到处理的单位**没有处理前的数据。TWFE 仍把它们当作对照，若其效应还在变化，估计值就有偏，函数会给出
+`IdentificationWarning`；事件研究和 Callaway–Sant'Anna 不使用它们；Bacon 分解把相应的比较单独列为
+`treated vs always treated`，并计入 `forbidden_weight`。样本结束后才受到处理的单位则是有效的对照。
 
 ## 标准误
 

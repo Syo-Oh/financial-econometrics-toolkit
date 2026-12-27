@@ -19,8 +19,14 @@ from linearmodels.panel import (
 
 from fin_econometrics.data.validation import PanelStructure, panel_structure
 from fin_econometrics.panel.transform import within_transform
-from fin_econometrics.regression.linear import FEW_CLUSTERS
-from fin_econometrics.utils.design import Design, MissingPolicy, as_list, build_design
+from fin_econometrics.regression.linear import FEW_CLUSTERS, warn_negative_variances
+from fin_econometrics.utils.design import (
+    Design,
+    MissingPolicy,
+    as_list,
+    build_design,
+    sample_fingerprint,
+)
 from fin_econometrics.utils.exceptions import (
     DataError,
     DataHandlingWarning,
@@ -31,8 +37,8 @@ from fin_econometrics.utils.results import EstimationResult, SampleInfo
 
 PanelCovariance = Literal["cluster", "conventional", "robust", "driscoll-kraay"]
 
-# A regressor counts as absorbed when the effects explain all but this share of its
-# standard deviation.
+# A regressor counts as absorbed when the effects explain all but this share of its size
+# (root mean square, so that rounding errors of a constant do not look like variation).
 _ABSORBED_TOLERANCE = 1e-8
 
 
@@ -265,7 +271,9 @@ def first_difference(
 
     With two periods it equals fixed effects. With more, a large gap between the two
     estimates suggests that strict exogeneity fails or that effects build up slowly.
-    Differences across gaps in the data are not used.
+    Differences across gaps of single entities are not used. A period in which no entity is
+    observed does not count as a gap: with biennial data differences span two years. For
+    integer periods this is reported when spacing is irregular.
     """
     panel = _prepare(data, formula, entity, time, cov_type, cluster, missing, drop_intercept=True)
     invariant = [
@@ -275,6 +283,16 @@ def first_difference(
     ]
     if invariant:
         raise SpecificationError(f"regressors do not vary over time: {invariant}")
+    notes = ["R-squared refers to the differenced equation"]
+    periods = np.unique(panel.design.data[time].to_numpy())
+    if np.issubdtype(periods.dtype, np.integer):
+        steps = np.diff(periods)
+        if steps.min() != steps.max():
+            after = periods[1:][steps > steps.min()].tolist()
+            notes.append(
+                f"differences ending in {after} span periods that no entity is observed in"
+            )
+            warnings.warn(notes[-1], DataHandlingWarning, stacklevel=2)
     return _package(
         "First difference",
         FirstDifferenceOLS(panel.y, panel.X),
@@ -282,7 +300,7 @@ def first_difference(
         cov_type,
         formula,
         {},
-        ["R-squared refers to the differenced equation"],
+        notes,
     )
 
 
@@ -306,7 +324,10 @@ def _without_singletons(panel: _Panel, entity_effects: bool, time_effects: bool)
     warnings.warn(f"removed {n_removed} singleton rows", DataHandlingWarning, stacklevel=3)
     old = panel.design.sample
     sample = SampleInfo(
-        old.n_input, old.n_used - n_removed, {**old.reasons, "singleton groups": n_removed}
+        old.n_input,
+        old.n_used - n_removed,
+        {**old.reasons, "singleton groups": n_removed},
+        sample_fingerprint(panel.y[keep]),
     )
     data = panel.design.data.loc[keep]
     design = replace(panel.design, data=data, sample=sample)
@@ -318,11 +339,11 @@ def _refuse_absorbed(panel: _Panel, groups: list[str]) -> None:
     """Raise an error naming regressors that the fixed effects explain completely."""
     keys = [panel.design.data[name].to_numpy() for name in groups]
     demeaned = within_transform(panel.X.reset_index(drop=True), keys)
-    spread = panel.X.std().to_numpy()
+    size = np.sqrt((panel.X**2).mean()).to_numpy()
     remaining = demeaned.std().to_numpy()
     absorbed = [
         str(name)
-        for name, left, total in zip(panel.X.columns, remaining, spread, strict=True)
+        for name, left, total in zip(panel.X.columns, remaining, size, strict=True)
         if left <= _ABSORBED_TOLERANCE * total
     ]
     if absorbed:
@@ -415,6 +436,7 @@ def _package(
                 f"Driscoll-Kraay errors rely on many periods; there are {panel.structure.n_periods}"
             )
 
+    warn_negative_variances(covariance, notes, stacklevel=4)
     statistics = {
         "r2": float(native.rsquared),
         "r2_within": float(native.rsquared_within),

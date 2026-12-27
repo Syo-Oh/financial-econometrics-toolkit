@@ -52,7 +52,19 @@ figure = plot_event_time(result.average(cumulative=True), reference_period=None,
 ```
 
 `returns` 是日期 × 企业的宽表，`events` 含 `firm` 和 `date` 两列。非交易日的事件移到下一个交易日。无法使用的
-事件列在 `result.excluded` 中并说明原因。
+事件列在 `result.excluded` 中并说明原因。公告的**时刻**会被忽略：收盘后发布的消息应由你把日期改为下一天。
+
+结果保留 `events` 的索引，因此可以直接与企业特征合并，做 CAR 的横截面回归：
+
+```python
+import numpy as np
+
+from fin_econometrics.regression import ols
+
+deals = events.assign(size=np.random.default_rng(0).normal(size=len(events)))
+deals["car"] = result.car((-1, 1))
+print(ols(deals, "car ~ size").coef_table().round(4))
+```
 
 正常收益模型：`"market"`（默认）、`"market_adjusted"`、`"mean"`、`"factor"`（传入 `factors`）。
 
