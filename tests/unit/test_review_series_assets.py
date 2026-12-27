@@ -99,6 +99,8 @@ def test_calendar_codes_and_gaps(stocks):
     np.testing.assert_allclose(coded, expected)
     assert len(coded) == 47
 
+    assert panel_shift(stocks.head(0), "signal", **ID).empty
+
     gap = stocks[stocks["month"].dt.year != 2006]
     january = panel_shift(gap, "signal", **ID)[gap["month"] == pd.Period("2007-01", "M")]
     assert january["L1_signal"].isna().all()
@@ -148,6 +150,9 @@ def test_series_methods_refuse_dates_out_of_order():
             call(backwards)
         with pytest.raises((DataError, SpecificationError), match="order"):
             call(backwards.set_axis(backwards.index.to_period("D")))
+    text = backwards.set_axis(backwards.index.strftime("%m/%d/%Y"))
+    with pytest.raises(DataError, match="to_datetime"):
+        ts.adf(text)
     # Row numbers left over from sorting a table by date carry no information on order.
     shuffled = x.reset_index().sample(frac=1, random_state=0).sort_values("index")["x"]
     assert ts.adf(shuffled).statistic == pytest.approx(ts.adf(x).statistic)

@@ -55,6 +55,7 @@ def require_time_order(index: pd.Index, name: str) -> None:
     if not dated:
         return
     if not index.is_monotonic_increasing:
+        refuse_text_dates(index, name)
         raise DataError(
             f"{name}: rows must be in time order, but the dates are not increasing; use "
             "sort_index() first"
@@ -77,6 +78,8 @@ def period_numbers(time: pd.Series, frequency: str | None = None) -> pd.Series:
     if isinstance(time.dtype, pd.CategoricalDtype):
         time = time.astype(time.cat.categories.dtype)
     refuse_text_dates(time, name)
+    if time.empty:
+        return time.astype(object).astype("int64")
     if time.dtype == object:
         kind = pd.api.types.infer_dtype(time)
         time = pd.Series(
