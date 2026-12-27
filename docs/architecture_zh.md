@@ -29,7 +29,8 @@ src/fin_econometrics/
 ├── causal/          DID、IV、金融事件研究、RDD
 ├── asset_pricing/   因子数据、因子模型、组合排序、横截面回归
 ├── visualization/   论文级图形
-└── reporting/       表格与报告（HTML、Markdown、LaTeX、CSV、Excel）
+├── reporting/       表格与报告（HTML、Markdown、LaTeX、Word、CSV、Excel）
+└── app/             网页工作台（可选）；其他模块都不依赖它
 ```
 
 依赖方向自上而下：`utils` ← `data` ← 估计模块 ← `causal`、`asset_pricing`。`visualization` 和
@@ -45,7 +46,7 @@ src/fin_econometrics/
 | `EstimationResult` | 系数、协方差矩阵、推断分布的自由度、拟合统计量、设定、样本说明、注释、`native` |
 | `HypothesisTest` | 统计量、p 值，以及用文字写明的原假设和备择假设 |
 | `SampleInfo` | 输入多少行、使用多少行、因为什么原因删除 |
-| `ResearchTable` | 与格式无关的表格，可导出为五种格式 |
+| `ResearchTable` | 与格式无关的表格，可导出为六种格式 |
 | `Dataset` | 数据、来源（含 SHA-256 校验和）和处理步骤 |
 | `ExperimentRecord` | 随机种子、参数、软件版本和 Git 提交 |
 
@@ -84,14 +85,17 @@ $$\frac{G}{G-1}\cdot\frac{n-1}{n-K},\qquad K = k + 1 + \sum_{\text{未嵌套的�
 | patsy | 公式 | BSD |
 | matplotlib | 图形 | PSF 类 |
 | openpyxl、pyarrow | Excel、Parquet | MIT、Apache-2.0 |
+| streamlit（可选） | 网页工作台 | Apache-2.0 |
+| python-docx（可选） | 导出 Word | MIT |
 | diff-diff（可选） | Bacon 分解、Callaway–Sant'Anna | MIT |
 | rdrobust、rddensity（可选） | 断点回归，由方法提出者编写 | GPL-3.0 |
 
-两点说明：
+三点说明：
 
 - **diff-diff 是年轻且变化快的软件包**，因此限制在 5.0 以下，并且测试用手工计算的 2×2 DID 验证它的
   估计值。
 - **GPL-3.0 软件包设为可选。** 自己做研究时没有影响；如果要分发包含它们的软件，需要遵守 GPL。
+- **Streamlit 要求 pyarrow 低于 27**，所以锁定文件中的 pyarrow 不是最新版本。
 
 有意不采用的软件包：
 
@@ -122,6 +126,16 @@ $$\frac{G}{G-1}\cdot\frac{n-1}{n-K},\qquad K = k + 1 + \sum_{\text{未嵌套的�
 | Johansen、Engle–Granger、ADF | 按定义计算；statsmodels 与 arch 互相对照 |
 
 "对照通过"说明实现与公式一致，不说明方法适合你的数据。
+
+### 网页工作台
+
+- **页面不含计算。** `app/` 中读入数据（`datafile`）、估计（`analysis`）、导出（`export`）和记录（`runlog`）的模块
+  不导入 Streamlit，可以单独测试；页面只负责选择和显示。
+- **显示的代码就是执行的代码。** 每个设定先转换成一个函数名和一组参数，既用来调用，也用来生成页面上的 Python 代码。
+  测试执行这段代码，并与页面的结果比较。
+- **记录只追加。** 失败的运行也会写入，因为选择性报告的问题正是由不被提起的运行造成的。
+- **消息在显示时翻译。** 工具包的消息仍是英文，`app/messages.py` 给出对应的中文；没有译文时显示原文，不会丢失。
+  测试检查每条译文对应的英文消息仍然存在。
 
 ## 7. 如何增加一种新方法
 

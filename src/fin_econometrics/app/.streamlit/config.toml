@@ -1,0 +1,15 @@
+[browser]
+gatherUsageStats = false
+
+[server]
+# Only this computer can open the pages.
+address = "127.0.0.1"
+showEmailPrompt = false
+# Megabytes per uploaded file.
+maxUploadSize = 500
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+primaryColor = "#1f6fc9"

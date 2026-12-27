@@ -18,7 +18,8 @@
 | `panel` | 混合、固定、随机、组间、一阶差分，Hausman、Mundlak |
 | `causal` | DID、事件研究、Callaway–Sant'Anna、Bacon 分解、2SLS、弱工具变量稳健推断、金融事件研究、断点回归 |
 | `asset_pricing` | CAPM 与多因子模型、GRS、Fama–MacBeth、两步法、组合排序、SMB/HML、绩效 |
-| `reporting` | 回归表与报告，导出 LaTeX、HTML、Markdown、CSV、Excel |
+| `reporting` | 回归表与报告，导出 LaTeX、Word、HTML、Markdown、CSV、Excel |
+| `app` | 本机运行的网页工作台：上传数据、选择方法、导出结果，并记录每一个运行过的设定 |
 
 尚未实现的方法见[路线图](docs/roadmap_zh.md)，软件包中没有占位代码。
 
@@ -37,6 +38,17 @@ cd financial-econometrics-toolkit
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 ```
+
+## 网页工作台
+
+不想写代码时，双击项目文件夹中的 `start_app.cmd`，或运行：
+
+```powershell
+uv run --extra app python -m fin_econometrics.app
+```
+
+浏览器会打开一个只在本机运行的页面，可以上传 CSV 或 Excel，做描述统计、OLS、面板固定效应和双重差分，并导出 Word、
+Excel 或 LaTeX。数据不会离开你的电脑。详见[网页工作台](docs/workbench_zh.md)。
 
 ## 一分钟示例
 
@@ -61,6 +73,7 @@ TWFE 把已经受到处理的企业当作对照，因而低估效应。工具包
 ## 文档
 
 - [快速上手](docs/getting_started_zh.md)：安装、第一个分析、Jupyter、测试
+- [网页工作台](docs/workbench_zh.md)：不写代码完成一次分析
 - [方法论总览](docs/methodology_zh.md)：从研究问题到方法，标准误的选择
 - [模块指南](docs/modules/README.md)：每种方法的直觉、数学、假设、代码和常见错误
 - [架构](docs/architecture_zh.md)：设计决定、验证策略、如何增加新方法

@@ -25,6 +25,7 @@ uv sync --all-extras --group notebook
 | 选项 | 内容 | 用途 |
 |---|---|---|
 | `--extra did` | diff-diff (MIT) | Goodman-Bacon 分解、Callaway–Sant'Anna 估计量 |
+| `--extra app` | Streamlit、python-docx、diff-diff | [网页工作台](workbench_zh.md)、导出 Word |
 | `--extra rdd` | rdrobust、rddensity (GPL-3.0) | 断点回归 |
 | `--all-extras` | 以上全部 | |
 | `--group notebook` | JupyterLab | 笔记本 |
@@ -177,6 +178,8 @@ uv sync --all-extras --group notebook
 
 **图中的中文显示为方框？** Windows 上默认使用自带的 Microsoft YaHei。其他系统可以传入
 `PlotStyle(chinese_fonts=["已安装的字体"])`。
+
+不想写代码时可以使用[网页工作台](workbench_zh.md)。
 
 下一步：[方法论总览](methodology_zh.md) 说明如何选择方法，[模块指南](modules/README.md) 逐一介绍
 每种方法。

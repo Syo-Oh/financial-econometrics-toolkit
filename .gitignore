@@ -40,3 +40,6 @@ reports/*
 .vscode/
 Thumbs.db
 desktop.ini
+
+# Local settings of coding assistants
+.claude/
