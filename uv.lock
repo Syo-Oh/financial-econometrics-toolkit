@@ -1044,14 +1044,14 @@ notebook = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arch", specifier = ">=8.0" },
+    { name = "arch", specifier = ">=9.0" },
     { name = "diff-diff", marker = "extra == 'did'", specifier = ">=4.3,<5" },
-    { name = "linearmodels", specifier = ">=7.0" },
+    { name = "linearmodels", specifier = ">=7.1" },
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "openpyxl", specifier = ">=3.1.5" },
-    { name = "pandas", specifier = ">=2.3" },
-    { name = "patsy", specifier = ">=1.0" },
+    { name = "pandas", specifier = ">=3.0" },
+    { name = "patsy", specifier = ">=1.0.2" },
     { name = "pyarrow", specifier = ">=19.0" },
     { name = "rddensity", marker = "extra == 'rdd'", specifier = ">=3.0.1" },
     { name = "rdrobust", marker = "extra == 'rdd'", specifier = ">=2.1.4" },
@@ -1063,8 +1063,8 @@ provides-extras = ["did", "rdd"]
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = ">=2.0" },
-    { name = "pandas-stubs", specifier = ">=2.3" },
-    { name = "pyfixest", specifier = ">=0.60" },
+    { name = "pandas-stubs", specifier = ">=3.0" },
+    { name = "pyfixest", specifier = ">=0.70" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-cov", specifier = ">=7.0" },
     { name = "pytest-xdist", specifier = ">=3.6" },

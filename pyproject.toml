@@ -18,14 +18,18 @@ classifiers = [
 ]
 # Rationale for every dependency (and for what was left out) is in
 # docs/architecture_zh.md.
+# Lower bounds are tested: scripts/check.ps1 uses the lock file, and the suite is also run
+# with "uv pip compile --resolution lowest-direct".
 dependencies = [
     "numpy>=2.1",
-    "pandas>=2.3",
+    "pandas>=3.0",
     "scipy>=1.15",
-    "patsy>=1.0",
+    "patsy>=1.0.2",
     "statsmodels>=0.15",
-    "linearmodels>=7.0",
-    "arch>=8.0",
+    # 7.0 orders periods by first appearance: first differences are silently wrong in
+    # unbalanced panels.
+    "linearmodels>=7.1",
+    "arch>=9.0",
     "matplotlib>=3.10",
     "openpyxl>=3.1.5",
     "pyarrow>=19.0",
@@ -41,14 +45,14 @@ rdd = ["rdrobust>=2.1.4", "rddensity>=3.0.1"]
 [dependency-groups]
 dev = [
     "mypy>=2.0",
-    "pandas-stubs>=2.3",
+    "pandas-stubs>=3.0",
     "pytest>=9.0",
     "pytest-cov>=7.0",
     "pytest-xdist>=3.6",
     "ruff>=0.14",
     "types-openpyxl>=3.1",
     # Independent implementations used only to cross-check results in tests.
-    "pyfixest>=0.60",
+    "pyfixest>=0.70",
 ]
 notebook = ["jupyterlab>=4.4", "ipykernel>=6.29"]
 
